@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="28dp">
+
+    <ImageView
+        android:layout_width="74dp"
+        android:layout_height="74dp"
+        android:background="@drawable/bg_send_btn"
+        android:contentDescription="logo"
+        android:padding="14dp"
+        android:src="@drawable/ic_settings" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:fontFamily="sans-serif-black"
+        android:text="MovieBoxBD Admin"
+        android:textColor="@color/textMain"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="ওয়েবসাইটের /admin প্যানেলের সেম পাসওয়ার্ড"
+        android:textColor="@color/textSub"
+        android:textSize="12.5sp" />
+
+    <EditText
+        android:id="@+id/inpPw"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_marginTop="22dp"
+        android:background="@drawable/bg_chat_input"
+        android:hint="অ্যাডমিন পাসওয়ার্ড"
+        android:inputType="textPassword"
+        android:maxLines="1"
+        android:paddingHorizontal="16dp"
+        android:textColor="@color/textMain"
+        android:textColorHint="@color/textSub" />
+
+    <EditText
+        android:id="@+id/inpServer"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_chat_input"
+        android:hint="সার্ভার (আগে-ভরা থাকে)"
+        android:inputType="textUri"
+        android:maxLines="1"
+        android:paddingHorizontal="16dp"
+        android:textColor="@color/textMain"
+        android:textColorHint="@color/textSub"
+        android:textSize="12.5sp" />
+
+    <TextView
+        android:id="@+id/btnLogin"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_send_btn"
+        android:gravity="center"
+        android:text="🔓 ঢুকো"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="admin_app_name">MovieBoxBD Admin</string>
+    <string name="retry">আবার চেষ্টা করো</string>
+</resources>
