@@ -6,44 +6,61 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
-    <!-- উপরের বার + 🔄 রিলোড বাটন -->
-    <FrameLayout
+    <!-- ════ v6.0 নতুন হেডার — 🅼 লোগো + MovieBoxBD + 🔞 18+ + ✈️ + 🔄 ════ -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize">
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/toolbar"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/surface"
-            app:title="@string/app_name"
-            app:titleTextColor="@color/textMain" />
+        <ImageView
+            android:id="@+id/logoImg"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:contentDescription="logo"
+            android:scaleType="fitCenter"
+            android:src="@drawable/logo_header" />
 
-        <!-- 🔞 18+ Adult — লাল ব্যাজ: এক নজরেই বোঝা যায় ভেতরে ১৮+ কনটেন্ট আছে -->
+        <TextView
+            android:id="@+id/titleText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif-black"
+            android:textColor="@color/textMain"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <!-- 🔞 18+ — এক নজরে বোঝা যায় ভেতরে ১৮+ কনটেন্ট আছে (গেটসহ) -->
         <TextView
             android:id="@+id/btnAdult"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="112dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_adult_badge"
             android:contentDescription="18+ adult"
             android:gravity="center"
-            android:minWidth="46dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:minWidth="52dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="18+"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />       
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
-        <!-- ✈️ টেলিগ্রাম চ্যানেল + 🔄 রিলোড -->
         <ImageButton
             android:id="@+id/btnTgIcon"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="60dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="telegram"
             android:padding="10dp"
@@ -54,14 +71,128 @@
             android:id="@+id/btnReload"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="10dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="reload"
             android:padding="11dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_rotate" />
+    </LinearLayout>
+
+    <!-- ════ 🔍 সার্চ-বার (MovieBox-এর মতো) — ভেতরের নাম ২ সেকেন্ড পরপর অটো-স্লাইড ════ -->
+    <FrameLayout
+        android:id="@+id/searchPill"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_search_bar"
+        android:foreground="?attr/selectableItemBackground">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="14dp"
+            android:contentDescription="search"
+            android:src="@drawable/ic_search"
+            app:tint="@color/textSub" />
+
+        <TextView
+            android:id="@+id/searchHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="42dp"
+            android:layout_marginEnd="80dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Search Movies..."
+            android:textColor="@color/textSub"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/searchBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical|end"
+            android:layout_marginEnd="14dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Search"
+            android:textColor="@color/accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </FrameLayout>
+
+    <!-- ════ 🧭 নেভ-চিপস: Home · Movies · Web Series · 🔞 18+ (ওয়েবসাইটের জায়গায়) ════ -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:paddingBottom="3dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/navChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp">
+
+            <TextView
+                android:id="@+id/navHome"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_nav_tab"
+                android:gravity="center"
+                android:paddingHorizontal="13dp"
+                android:text="Home"
+                android:textColor="@color/textMain"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/navMovies"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/bg_nav_tab"
+                android:gravity="center"
+                android:paddingHorizontal="13dp"
+                android:text="Movies"
+                android:textColor="@color/textMain"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/navSeries"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/bg_nav_tab"
+                android:gravity="center"
+                android:paddingHorizontal="13dp"
+                android:text="Web Series"
+                android:textColor="@color/textMain"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <!-- 🔞 ওয়েবসাইট চিপের জায়গায় 18+ সুইচ — চাপলেই ১৮+ গেট -->
+            <TextView
+                android:id="@+id/navAdult"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/bg_nav_adult"
+                android:gravity="center"
+                android:paddingHorizontal="13dp"
+                android:text="🔒 18+"
+                android:textColor="#FF7A93"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <!-- 🚀 নতুন আপডেট ব্যানার — অ্যাডমিন প্যানেলে নতুন ভার্সন দিলে এখানে ফুটে ওঠে -->
     <LinearLayout
@@ -205,7 +336,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ══ 🔍 সার্চ পেন ══ -->
+        <!-- ══ 🔍 সার্চ পেন (v6.0 — লিস্ট-স্টাইল রেজাল্ট, টাইপ করলেই সাথে সাথে চলে আসে) ══ -->
         <LinearLayout
             android:id="@+id/searchPane"
             android:layout_width="match_parent"
@@ -218,31 +349,37 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="10dp">
+                android:paddingStart="10dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp">
+
+                <ImageButton
+                    android:id="@+id/searchBack"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="back"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_back"
+                    app:tint="@color/textMain" />
 
                 <EditText
                     android:id="@+id/searchInput"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:background="@color/surface2"
+                    android:background="@drawable/bg_search_bar"
                     android:hint="মুভি / সিরিজ খুঁজো..."
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
-                    android:padding="12dp"
+                    android:paddingHorizontal="16dp"
                     android:textColor="@color/textMain"
-                    android:textColorHint="@color/textSub" />
-
-                <ImageButton
-                    android:id="@+id/searchBtn"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="6dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="search"
-                    android:src="@android:drawable/ic_menu_search"
-                    app:tint="@color/accent" />
+                    android:textColorHint="@color/textSub"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
@@ -251,7 +388,8 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:clipToPadding="false"
-                android:padding="8dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
                 android:scrollbars="vertical" />
 
             <ProgressBar
@@ -283,27 +421,130 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- 💰 নিচের ব্যানার অ্যাড -->
+    <!-- ════ 🎬💬 v6.0.1 — Movie Request + Admin Chat: হোমে সবসময় নিচে লক-হয়ে থাকে ════ -->
+    <LinearLayout
+        android:id="@+id/actionsBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:id="@+id/btnMovieRequest"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_request"
+            android:foreground="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:contentDescription="request"
+                android:src="@drawable/ic_request" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Movie Request"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="মুভির অনুরোধ করুন"
+                    android:textColor="#E2D9FF"
+                    android:textSize="9sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="→"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btnAdminChat"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_chat"
+            android:foreground="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:contentDescription="chat"
+                android:src="@drawable/ic_chat" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Admin Chat"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="অ্যাডমিনের সাথে চ্যাট করুন"
+                    android:textColor="#D9EAFF"
+                    android:textSize="9sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="→"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 💰 নিচের ব্যানার অ্যাড (v6.0 — বন্ধ রাখা, জায়গা যেন ফাঁকা না থাকে) -->
     <FrameLayout
         android:id="@+id/adBox"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:background="@color/surface">
+        android:layout_height="0dp"
+        android:visibility="gone">
 
         <WebView
             android:id="@+id/adBanner"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
     </FrameLayout>
-
-    <!-- ══ নিচের নেভিগেশন ══ -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/surface"
-        app:itemIconTint="@color/nav_item"
-        app:itemTextColor="@color/nav_item"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/bottom_nav" />
 </LinearLayout>
