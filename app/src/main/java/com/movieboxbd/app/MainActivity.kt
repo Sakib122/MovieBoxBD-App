@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
@@ -16,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -24,15 +26,19 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
-import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import java.util.concurrent.TimeUnit
 
 /**
- * 🏠 হোম v2 — নিচে ৪টা ট্যাব:
- *  🏠 হোম (নেটফ্লিক্স স্টাইল রো) | 📺 ওয়েব সিরিজ | 🎬 মুভি | 🔍 সার্চ
+ * 🏠 হোম v6.0.1 — নতুন ডিজাইন (মালিকের নির্দেশ):
+ *  ⬆ হেডার: 🅼 আসল লোগো + MovieBoxBD + 🔞 18+ (গেটসহ) + ✈️ + 🔄
+ *  🔍 সার্চ-বার: MovieBox-এর মতো — ভেতরে সব-মুভি থেকে র‍্যান্ডম নাম অটো-স্লাইড (২ সেকেন্ড);
+ *     সার্চ খুললেই স্লাইড-হওয়া নামটা **প্রথমে** দেখায়, তারপর বাকিগুলো; ছোট/আংশিক
+ *     কুয়েরিতেও ("কেজি", "kg") আমাদের লাইব্রেরি থেকে ম্যাচ চলে আসে
+ *  🧭 নেভ-চিপ: Home · Movies · Web Series · 🔞 18+ (ওয়েবসাইট চিপের জায়গায়)
+ *  🎬💬 হোমের নিচে Movie Request + Admin Chat — **সবসময় লক-হয়ে থাকে**
  */
 class MainActivity : AppCompatActivity() {
 
@@ -50,34 +56,49 @@ class MainActivity : AppCompatActivity() {
     private lateinit var emptyText: TextView
     private lateinit var searchPane: View
     private lateinit var searchInput: EditText
-    private lateinit var searchBtn: ImageButton
     private lateinit var searchGrid: RecyclerView
     private lateinit var searchSpinner: ProgressBar
     private lateinit var searchEmpty: View
+    private lateinit var searchHint: TextView
+    private lateinit var actionsBar: View
 
     /* ── অবস্থা ── */
     private val items = ArrayList<MovieItem>()
     private val searchItems = ArrayList<MovieItem>()
     private lateinit var adapter: MovieAdapter
-    private lateinit var searchAdapter: MovieAdapter
+    private lateinit var searchAdapter: SearchRowAdapter
     private var currentLabel: String? = null
     private var nextIndex = 1
     private var loading = false
     private var endReached = false
-    private var tab = R.id.navHome
+    private var tab = NAV_HOME
     private var homeLoaded = false
-    private var homeAdapter: HomeAdapter? = null   /* 🎬 হিরো স্লাইডার থামানো/চালানোর জন্য */    
+    private var homeAdapter: HomeAdapter? = null   /* 🎬 হিরো স্লাইডার থামানো/চালানোর জন্য */
+
+    /* ── 🔍 অটো-স্লাইড সার্চ-হিন্ট (সব-মুভি থেকে র‍্যান্ডম — ঘুরতেই থাকে) ── */
+    private var suggests: List<MovieItem> = emptyList()
+    private var currentHint: MovieItem? = null     /* 📌 এই মুহূর্তে সার্চ-বারে যেটা দেখাচ্ছে — সার্চ খুললে এটাই প্রথমে */
+    private var hintIdx = -1
+    private val hintUi = Handler(Looper.getMainLooper())
+    private val hintTick = object : Runnable {
+        override fun run() {
+            rotateHint()
+            hintUi.postDelayed(this, 2000L)   /* ⏱ মালিকের নির্দেশ: ২ সেকেন্ড পরপর */
+        }
+    }
+
+    /* ── 🔍 লাইভ-সার্চ ডিবাউন্স ── */
+    private val searchUi = Handler(Looper.getMainLooper())
+    private val searchRun = Runnable { doSearch() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        /* ☁️ রিমোট অ্যাড-কনফিগ (v5.0) — ক্যাশ সাথে সাথে মেমোরিতে + প্যানেল থেকে
-           টাটকা সেটিং ব্যাকগ্রাউন্ডে: গেট চালু/বন্ধ, সেকেন্ড, কুলডাউন, লিংক পুল —
-           প্যানেলে বদলালেই রানিং অ্যাপে সাথে সাথে বসে যায় */
+        /* ☁️ রিমোট অ্যাড-কনফিগ + পিন-লিস্ট — ক্যাশ আগে, টাটকা ব্যাকগ্রাউন্ডে */
         RemoteAds.loadCached(this)
         RemoteAds.refreshAsync(this)
-        Pinned.loadCached(this)   /* 📌 (v5.4) পিন করা মুভি — ক্যাশ আগে, টাটকা হোম-লোডে */
+        Pinned.loadCached(this)
 
         homePane = findViewById(R.id.homePane)
         homeList = findViewById(R.id.homeList)
@@ -92,10 +113,14 @@ class MainActivity : AppCompatActivity() {
         emptyText = findViewById(R.id.emptyText)
         searchPane = findViewById(R.id.searchPane)
         searchInput = findViewById(R.id.searchInput)
-        searchBtn = findViewById(R.id.searchBtn)
         searchGrid = findViewById(R.id.searchGrid)
         searchSpinner = findViewById(R.id.searchSpinner)
         searchEmpty = findViewById(R.id.searchEmpty)
+        searchHint = findViewById(R.id.searchHint)
+        actionsBar = findViewById(R.id.actionsBar)
+
+        /* 🅼 MovieBoxBD — "BD" অংশ বেগুনি (নতুন ডিজাইন) */
+        findViewById<TextView>(R.id.titleText).text = makeBrandTitle()
 
         adapter = MovieAdapter(items, blurAdult = true) { openMovie(it) }
         recycler.layoutManager = GridLayoutManager(this, 2)
@@ -108,38 +133,65 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        searchAdapter = MovieAdapter(searchItems, blurAdult = true) { openMovie(it) }
-        searchGrid.layoutManager = GridLayoutManager(this, 2)
+        /* 🔍 সার্চ-রেজাল্ট — এখন MovieBox-এর মতো লিস্ট-স্টাইল */
+        searchAdapter = SearchRowAdapter(searchItems) { openMovie(it) }
+        searchGrid.layoutManager = LinearLayoutManager(this)
         searchGrid.adapter = searchAdapter
 
         homeList.layoutManager = LinearLayoutManager(this)
 
-        /* 💰 (v5.0) ব্যানার সম্পূর্ণ বাদ — মৃত ইমপ্রেশন CPM নামাত;
-           স্লট দুটো লুকিয়ে রাখা — ফাঁকা জায়গাও থাকবে না */
-        findViewById<View>(R.id.adBanner).visibility = View.GONE
-        (findViewById<View>(R.id.adBanner).parent as? View)?.visibility = View.GONE
+        /* 💰 ব্যানার-অ্যাড বন্ধ (v6.0) — স্লট লুকানো */
+        findViewById<View>(R.id.adBox).visibility = View.GONE
 
         findViewById<View>(R.id.btnRetry).setOnClickListener { load(true) }
         findViewById<View>(R.id.btnRetryHome).setOnClickListener { loadHome(true) }
         findViewById<View>(R.id.btnRetrySearch).setOnClickListener { doSearch() }
-        searchBtn.setOnClickListener { doSearch() }
 
-        /* 🔄 রিলোড — হোম ট্যাবে হোম নতুন করে লোড হবে, অন্য ট্যাবে সেই লিস্ট।
-           🆕 (v5.3) রিফ্রেশ = প্লে-ফ্রি-উইন্ডো শূন্য (নরমাল + ১৮+ দুটোই): যতবারই রিফ্রেশ
-           দিক, পরের প্লে আবার পুরো ১০-সেকেন্ড গেট দেখে তবেই নতুন ২ মিনিটের ফ্রি —
-           রিফ্রেশ করে ফ্রি-উইন্ডো বাঁচানোর পথ বন্ধ (মালিকের নির্দেশ) */
-        findViewById<View>(R.id.btnReload).setOnClickListener {
-            Ads.resetPlayerWindows(this)
-            Toast.makeText(this, "রিফ্রেশ করা হচ্ছে", Toast.LENGTH_SHORT).show()
-            when (tab) {
-                R.id.navHome -> { homeLoaded = false; loadHome(true) }
-                R.id.navSearch -> doSearch()
-                else -> load(true)
+        /* 🔍 সার্চ-বার — ক্লিক করলেই সার্চ-পেজ (হাতে লেখার সুবিধা) */
+        findViewById<View>(R.id.searchPill).setOnClickListener { openSearch() }
+        findViewById<View>(R.id.searchBtn).setOnClickListener { openSearch() }
+        findViewById<ImageButton>(R.id.searchBack).setOnClickListener {
+            hideKeyboard()
+            showPane(homePane)
+            startHint()
+        }
+        searchInput.setOnEditorActionListener { _, _, _ ->
+            searchUi.removeCallbacks(searchRun)
+            doSearch()
+            hideKeyboard()
+            true
+        }
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                searchUi.removeCallbacks(searchRun)
+                val q = s?.toString()?.trim().orEmpty()
+                if (q.isEmpty()) {
+                    paintSuggests()   /* লেখা মুছলে আবার সাজেশন */
+                } else {
+                    searchUi.postDelayed(searchRun, 450L)   /* ⌨️ টাইপ থামলেই অটো-সার্চ */
+                }
             }
+        })
+
+        /* 🧭 নেভ-চিপস */
+        findViewById<TextView>(R.id.navHome).setOnClickListener { pickTab(NAV_HOME) }
+        findViewById<TextView>(R.id.navMovies).setOnClickListener { pickTab(NAV_MOVIES) }
+        findViewById<TextView>(R.id.navSeries).setOnClickListener { pickTab(NAV_SERIES) }
+        /* 🔞 18+ — ওয়েবসাইট চিপের জায়গায়; চাপলেই আগে ১৮+ গেট */
+        findViewById<TextView>(R.id.navAdult).setOnClickListener { openAdultGate() }
+
+        /* 🎬💬 নিচের লক-বার — হোমে সবসময় দেখা যায় (মালিকের নির্দেশ v6.0.1) */
+        findViewById<View>(R.id.btnMovieRequest).setOnClickListener {
+            startActivity(Intent(this, MovieRequestActivity::class.java))
+        }
+        findViewById<View>(R.id.btnAdminChat).setOnClickListener {
+            startActivity(Intent(this, AdminChatActivity::class.java))
         }
 
-        /* ✈️ টেলিগ্রাম চ্যানেল — হোম টুলবারে চোখে পড়ে এমন জায়গায় */
-        findViewById<View>(R.id.btnTgIcon).setOnClickListener {
+        /* ✈️ টেলিগ্রাম চ্যানেল */
+        findViewById<ImageButton>(R.id.btnTgIcon).setOnClickListener {
             if (Config.TELEGRAM_URL.isBlank()) return@setOnClickListener
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Config.TELEGRAM_URL)))
@@ -147,40 +199,21 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
-        /* 🔞 18+ Adult — লুকানো এন্ট্রি: হোম টুলবারের ছোট 🔒 আইকন।
-           প্রথমে ১৮+ পারমিশন চাইবে, "হ্যাঁ" দিলে তবেই Adult পেজ খুলবে */
-        findViewById<View>(R.id.btnAdult).setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("18+ Adult Content")
-                .setMessage("এই সেকশনে শুধু ১৮ বছরের ঊর্ধ্বেদের জন্য কনটেন্ট আছে।\n\nআপনি কি ১৮ বছর বা তার বেশি বয়সী?")
-                .setPositiveButton("হ্যাঁ, আমি ১৮+") { _, _ ->
-                    startActivity(Intent(this, AdultActivity::class.java))
-                }
-                .setNegativeButton("না", null)
-                .setCancelable(true)
-                .show()
-        }
-        
-        val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
-        nav.setOnItemSelectedListener { item ->
-            tab = item.itemId
-            when (item.itemId) {
-                R.id.navHome -> { showPane(homePane); loadHome(false) }
-                R.id.navSeries -> { currentLabel = "Web Series"; showPane(paneGrid); load(true) }
-                R.id.navMovies -> { currentLabel = null; showPane(paneGrid); load(true) }
-                R.id.navSearch -> showPane(searchPane)
+        /* 🔞 হেডারের লাল 18+ ব্যাজ — একই গেট */
+        findViewById<TextView>(R.id.btnAdult).setOnClickListener { openAdultGate() }
+
+        /* 🔄 রিলোড — রিফ্রেশে প্লে-ফ্রি-উইন্ডোও শূন্য (v5.3-এর নিয়ম অক্ষত) */
+        findViewById<ImageButton>(R.id.btnReload).setOnClickListener {
+            Ads.resetPlayerWindows(this)
+            Toast.makeText(this, "রিফ্রেশ করা হচ্ছে", Toast.LENGTH_SHORT).show()
+            when (tab) {
+                NAV_HOME -> { homeLoaded = false; loadHome(true) }
+                NAV_MOVIES, NAV_SERIES -> load(true)
             }
-            /* 🎬 বাছাই করা ট্যাবে ছোট্ট বাউন্স-অ্যানিমেশন — জিভিয়ে ধরার মতো ফিল */
-            nav.findViewById<View>(item.itemId)?.let { v ->
-                v.animate().scaleX(1.25f).scaleY(1.25f).setDuration(110)
-                    .withEndAction {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
-                    }.start()
-            }
-            true
         }
+
         showPane(homePane)
-        handleAdultOpen(intent)   /* 🔞 নোটিফিকেশন থেকে এলে ১৮+ গেট */
+        handleOpenExtras(intent)   /* 🔔 নোটিফিকেশন থেকে এলে ১৮+ / চ্যাট / রিকোয়েস্ট */
 
         askNotificationPermission()
         scheduleUploadCheck()
@@ -190,19 +223,40 @@ class MainActivity : AppCompatActivity() {
         Stats.appOpen(this)
         checkAppUpdate()
     }
-   
-    /* 🔞 নোটিফিকেশন থেকে এলে — আগে ১৮+ কনফার্মেশন গেট, তারপর Adult পেজ */
-    override fun onNewIntent(intent: Intent?) {
-        super.onNewIntent(intent)
-        handleAdultOpen(intent)
+
+    /* 🅼 "MovieBox" সাদা + "BD" বেগুনি */
+    private fun makeBrandTitle(): CharSequence {
+        val ss = android.text.SpannableString("MovieBoxBD")
+        ss.setSpan(
+            android.text.style.ForegroundColorSpan(0xFFB39DFF.toInt()),
+            8, 10, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return ss
     }
 
-    private fun handleAdultOpen(intent: Intent?) {
-        if (intent?.getBooleanExtra("open_adult", false) != true) return
-        try { intent.removeExtra("open_adult") } catch (_: Exception) {}
+    /* ── 🧭 ট্যাব-পিক — চিপ-সিলেকশন + পেন-সুইচ ── */
+    private fun pickTab(t: Int) {
+        tab = t
+        findViewById<TextView>(R.id.navHome).isSelected = t == NAV_HOME
+        findViewById<TextView>(R.id.navMovies).isSelected = t == NAV_MOVIES
+        findViewById<TextView>(R.id.navSeries).isSelected = t == NAV_SERIES
+        if (t == NAV_HOME) {
+            stopHint()   /* হিন্ট হোমে থাকলেই ঘুরবে */
+            showPane(homePane)
+            loadHome(false)
+            startHint()
+        } else {
+            currentLabel = if (t == NAV_SERIES) "Web Series" else null
+            showPane(paneGrid)
+            load(true)
+        }
+    }
+
+    /* ── 🔞 ১৮+ গেট (হেডার ব্যাজ + নেভ-চিপ দুই জায়গা থেকেই) ── */
+    private fun openAdultGate() {
         MaterialAlertDialogBuilder(this)
             .setTitle("18+ Adult Content")
-            .setMessage("এই কনটেন্ট শুধুমাত্র ১৮ বছর বা তার বেশি বয়সীদের জন্য।\n\nআপনি কি ১৮ বছর পার করেছেন?")
+            .setMessage("এই সেকশনে শুধু ১৮ বছরের ঊর্ধ্বেদের জন্য কনটেন্ট আছে।\n\nআপনি কি ১৮ বছর বা তার বেশি বয়সী?")
             .setPositiveButton("হ্যাঁ, আমি ১৮+") { _, _ ->
                 startActivity(Intent(this, AdultActivity::class.java))
             }
@@ -210,15 +264,34 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(true)
             .show()
     }
-    /* ── 🚀 অ্যাপ আপডেট — পপআপ + ব্যানার + নোটিফিকেশন (প্রতি ওপেনে চেক) ──
-       v2.6: আপডেট থাকলে হোম খুললেই ক্লোজ বাটনসহ পপআপ আসবে (পুরো নোটস দেখাবে),
-       আর নোটিফিকেশনও সাথে সাথে যাবে (প্রতি ভার্সনে একবার)। */
+
+    /* 🔔 নোটিফিকেশন/শর্টকাট থেকে এলে — ১৮+ গেট / চ্যাট / রিকোয়েস্ট */
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handleOpenExtras(intent)
+    }
+
+    private fun handleOpenExtras(intent: Intent?) {
+        if (intent?.getBooleanExtra("open_adult", false) == true) {
+            try { intent.removeExtra("open_adult") } catch (_: Exception) {}
+            openAdultGate()
+        }
+        if (intent?.getBooleanExtra("open_chat", false) == true) {
+            try { intent.removeExtra("open_chat") } catch (_: Exception) {}
+            startActivity(Intent(this, AdminChatActivity::class.java))
+        }
+        if (intent?.getBooleanExtra("open_request", false) == true) {
+            try { intent.removeExtra("open_request") } catch (_: Exception) {}
+            startActivity(Intent(this, MovieRequestActivity::class.java))
+        }
+    }
+
+    /* ── 🚀 অ্যাপ আপডেট — পপআপ + ব্যানার + নোটিফিকেশন (আগের সিস্টেম অক্ষত) ── */
     private fun checkAppUpdate() {
         Thread {
             val info = Updater.fetch() ?: return@Thread
             if (!Updater.isNewer(info)) return@Thread
 
-            /* 🔔 নোটিফিকেশন: পারমিশন থাকলে সাথে সাথে (প্রতি ভার্সনে একবার) */
             if (Updater.hasPermission(this) && !Updater.wasNotified(this, info)) {
                 if (Updater.postUpdateNotification(this, info)) {
                     Updater.markNotified(this, info)
@@ -226,23 +299,21 @@ class MainActivity : AppCompatActivity() {
             }
 
             runOnUiThread {
-                /* ① হোমের উপরে ব্যানার */
                 val banner = findViewById<View>(R.id.updateBanner) ?: return@runOnUiThread
                 banner.visibility = View.VISIBLE
                 findViewById<TextView>(R.id.updateText).text =
                     "🚀 নতুন ভার্সন ${info.name} এসেছে — ট্যাপ করে আপডেট করো"
                 banner.setOnClickListener {
-                    Updater.downloadAndInstall(this, info)   /* 🆕 ওয়ান-ট্যাপ: ডাউনলোড → ইনস্টলার */
+                    Updater.downloadAndInstall(this, info)
                 }
 
-                /* ② 🪟 পপআপ — ক্লোজ বাটনসহ; আপডেট না করা পর্যন্ত প্রতিবার অ্যাপ খুললেই আসবে */
                 val msg = if (info.msg.isNotBlank()) info.msg
                 else "নতুন ভার্সন ${info.name} এসেছে — আপডেট করে সবচেয়ে ভালো অভিজ্ঞতা নাও।"
                 MaterialAlertDialogBuilder(this)
                     .setTitle("🚀 নতুন ভার্সন ${info.name} এসেছে!")
                     .setMessage(msg)
                     .setPositiveButton("আপডেট করো") { _, _ ->
-                        Updater.downloadAndInstall(this, info)   /* 🆕 ওয়ান-ট্যাপ: ডাউনলোড → ইনস্টলার → Open/Done */
+                        Updater.downloadAndInstall(this, info)
                     }
                     .setNegativeButton("পরে", null)
                     .setCancelable(true)
@@ -251,8 +322,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /* 🔔 ইউজার নোটিফিকেশন পারমিশন Allow করলেই আপডেট-চেক নতুন করে —
-       নাহলে প্রথম ওপেনে (পারমিশন এখনো না থাকায়) নোটিফিকেশন মিস হয়ে যেত (v2.5-এর বাগ) */
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
@@ -268,36 +337,78 @@ class MainActivity : AppCompatActivity() {
         homePane.visibility = if (pane === homePane) View.VISIBLE else View.GONE
         paneGrid.visibility = if (pane === paneGrid) View.VISIBLE else View.GONE
         searchPane.visibility = if (pane === searchPane) View.VISIBLE else View.GONE
+        /* 🎬💬 লক-বার — শুধু হোমেই দেখা যায় (সবসময় নিচে লক) */
+        actionsBar.visibility = if (pane === homePane) View.VISIBLE else View.GONE
         if (pane === paneGrid) {
             chipsWrap.visibility =
-                if (tab == R.id.navSeries) View.GONE else View.VISIBLE
+                if (tab == NAV_SERIES) View.GONE else View.VISIBLE
+        }
+        if (pane === homePane) startHint() else stopHint()
+    }
+
+    /* ── 🔍 সার্চ-পেজ খোলা — স্লাইড-হওয়া নামটা প্রথমে + বাকিগুলো সাজেশন ── */
+    private fun openSearch() {
+        stopHint()
+        searchInput.setText("")
+        paintSuggests()
+        showPane(searchPane)
+        searchInput.post { searchInput.requestFocus() }
+        showKeyboard()
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        } catch (_: Exception) {
         }
     }
 
-    private fun openMovie(m: MovieItem) {
-        /* 🔞 এডাল্ট কার্ডে ক্লিক — আগে ১৮+ পপআপ, "হ্যাঁ" দিলে তবেই খুলবে */
-        if (BloggerApi.isAdult(m)) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("18+ Adult Content")
-                .setMessage("এই কনটেন্ট শুধুমাত্র ১৮ বছর বা তার বেশি বয়সীদের জন্য।\n\nআপনি কি ১৮ বছর পার করেছেন?")
-                .setPositiveButton("হ্যাঁ, আমি ১৮+") { _, _ ->
-                    /* 🎬 (v5.1) প্যানেল থেকে চালু থাকলে প্রতি N-তম ক্লিকে একটা ১৮+ লিংক;
-                       বন্ধ থাকলে (ডিফল্ট) কিছুই খোলে না — সরাসরি মুভিতে */
-                    Ads.maybePosterAd(this, true)
-                    startActivity(DetailActivity.intent(this, m))
-                }
-                .setNegativeButton("না", null)
-                .setCancelable(true)
-                .show()
+    private fun showKeyboard() {
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Exception) {
+        }
+    }
+
+    /* ══════════ 🔍 অটো-স্লাইড হিন্ট (সাম্প্রতিক মুভি → ক্লিকে সরাসরি মুভি) ══════════ */
+
+    private fun startHint() {
+        hintUi.removeCallbacks(hintTick)
+        hintUi.postDelayed(hintTick, 2000L)
+    }
+
+    private fun stopHint() {
+        hintUi.removeCallbacks(hintTick)
+    }
+
+    /** সাজেশন-লিস্ট বসানো — হোম-লোড শেষে ডাকা হয় (৭ দিনের আপলোড, র‍্যান্ডম ঘুরে ঘুরে) */
+    private fun setSuggests(list: List<MovieItem>) {
+        suggests = list.shuffled()
+        hintIdx = -1
+        rotateHint(first = true)
+    }
+
+    /** ২ সেকেন্ড পরপর পরের নাম — ছোট উপর-থেকে-স্লাইড অ্যানিমেশনসহ */
+    private fun rotateHint(first: Boolean = false) {
+        if (searchPane.visibility == View.VISIBLE) return   /* সার্চ-পেজ খোলা থাকলে হিন্ট ঘুরবে না */
+        if (suggests.isEmpty()) return
+        hintIdx = (hintIdx + 1) % suggests.size
+        val m = suggests[hintIdx]
+        currentHint = m   /* 📌 সার্চ খুললে এই নামটাই লিস্টের প্রথমে বসবে */
+        searchHint.animate().cancel()
+        if (first) {
+            searchHint.text = LangTags.display(m.title, m.labels)
             return
         }
-        /* 🎬 (v5.1) পোস্টার-ক্লিক অ্যাড — প্যানেল থেকে চালু থাকলে প্রতি N-তম ক্লিকে একটা নরমাল
-           লিংক খুলবে; ডিফল্ট বন্ধ — বন্ধ থাকলে পোস্টার-ক্লিক সম্পূর্ণ অ্যাড-ফ্রি */
-        Ads.maybePosterAd(this, false)
-        startActivity(DetailActivity.intent(this, m))
+        searchHint.translationY = 28f
+        searchHint.alpha = 0f
+        searchHint.text = LangTags.display(m.title, m.labels)
+        searchHint.animate().translationY(0f).alpha(1f).setDuration(280L).start()
     }
 
-    /* ══════════ 🏠 হোম (হিরো + রো) ══════════ */
+    /* ══════════ 🏠 হোম (হিরো + পিন + রো + 🎬💬 অ্যাকশন-বাটন) ══════════ */
 
     private fun loadHome(force: Boolean) {
         if (homeLoaded && !force) return
@@ -310,16 +421,12 @@ class MainActivity : AppCompatActivity() {
                 val all = ArrayList(p1.items)
                 all.addAll(p2.items)
 
-                /* 📌 (v5.4) পিন করা মুভি — প্যানেল থেকে টাটকা লিস্ট (ব্লগ-ফেচের সাথে প্যারালাল) */
                 var pins: List<Pinned.Pin> = emptyList()
                 val tPin = Thread { pins = Pinned.fetchBlocking(this) }
                 tPin.start()
 
-                /* 📺 ওয়েব সিরিজ — সর্বশেষ ৪০ পোস্টে অনেক সময় ১টাই থাকে, তাই নিজের "Web Series"
-                   লেবেল-ফিড থেকে ২ পেজ পর্যন্ত আনি → যত ওয়েব সিরিজ আছে প্রায় সবগুলোই রো-তে দেখাবে */
                 var seriesAll: List<MovieItem> = emptyList()
                 val tWs = Thread { seriesAll = labelFeed2("Web Series") }
-                tWs.start()
 
                 var english: List<MovieItem> = emptyList()
                 var horror: List<MovieItem> = emptyList()
@@ -329,23 +436,37 @@ class MainActivity : AppCompatActivity() {
                 val tHo = Thread { horror = labelFeed("Horror") }
                 val tKo = Thread { korean = labelFeed("Korean") }
                 val tAn = Thread { anime = labelFeed("Anime") }
-                /* 🎬 (v4.3) বাংলা আর বাংলা ডাব — নিজেদের লেবেল-ফিড থেকে আনি:
-                   সর্বশেষ ৪০ পোস্টে না থাকলেও হোমে দুটো সেকশনই সবসময় দেখা যাবে */
                 var banglaFeed: List<MovieItem> = emptyList()
                 var dubFeed: List<MovieItem> = emptyList()
                 val tBl = Thread { banglaFeed = labelFeed(Config.BANGLA_MAIN_LABEL) }
                 val tDb = Thread { dubFeed = labelFeed(Config.BANGLA_DUB_QUERY) }
                 tEn.start(); tHo.start(); tKo.start(); tAn.start(); tBl.start(); tDb.start()
+                tWs.start()
                 tEn.join(8000); tHo.join(8000); tKo.join(8000); tAn.join(8000)
                 tBl.join(8000); tDb.join(8000); tWs.join(8000); tPin.join(8000)
 
-                val heroes = all.filter { !BloggerApi.isAdult(it) }.take(4)   /* 🎬 হিরো স্লাইডার — সর্বশেষ ৪টা (এডাল্ট বাদ) */
+                val heroes = all.filter { !BloggerApi.isAdult(it) }.take(4)   /* 🎬 হিরো — সর্বশেষ ৪টা (এডাল্ট বাদ) */
+
+                /* 🔍 সার্চ-হিন্টের পুল (v6.0.1 — মালিকের নির্দেশ): ৭ দিনের সীমাবদ্ধতা বাদ!
+                   ব্লগের **সব মুভির ভেতর থেকে র‍্যান্ডম** এক পেজ টেনে নেয় —
+                   রিলোড/প্রতিবার হোম-লোডে নতুন জায়গা থেকে, তাই নামগুলো ঘুরতেই থাকে */
+                val pool = ArrayList<MovieItem>()
+                try {
+                    val total = maxOf(p1.total, all.size)
+                    if (total > 10) {
+                        val rnd = java.util.Random()
+                        val start = 1 + rnd.nextInt(total - 9)   /* 1 .. total-9 → পেজ পুরোটা ব্লগের ভেতরে থাকে */
+                        pool.addAll(BloggerApi.load(null, null, start).items)
+                    }
+                } catch (_: Exception) {
+                }
+                pool.removeAll { BloggerApi.isAdult(it) }        /* 🔞 সাজেশনে ১৮+ নেই */
+                if (pool.isEmpty()) pool.addAll(all.filter { !BloggerApi.isAdult(it) })
 
                 val series = if (seriesAll.size >= 4) seriesAll
                              else all.filter { BloggerApi.isWebSeries(it.title, it.labels) }
                 val hindi = all.filter { !BloggerApi.isWebSeries(it.title, it.labels) &&
                         it.labels.any { l -> l.equals("Hindi", true) || l.equals("Hindi Dubbed", true) } }
-                /* 🎬 (v4.3) লেবেল-ফিড + সর্বশেষ ৪০ — দুটো মিলিয়ে; একই মুভি দুইবার আসবে না */
                 val bangla = (banglaFeed.filter { !BloggerApi.isWebSeries(it.title, it.labels) } +
                         all.filter { !BloggerApi.isWebSeries(it.title, it.labels) &&
                         it.labels.any { l -> Config.BANGLA_LABELS.any { b -> l.equals(b, true) } } })
@@ -354,8 +475,7 @@ class MainActivity : AppCompatActivity() {
                         Config.BANGLA_DUB_LABELS.any { b -> l.equals(b, true) } } })
                     .distinctBy { it.permalink }
 
-                /* 📌 (v5.4) পিন রিজলভ — pid দিয়ে আগে লোড-করা পোস্টে খোঁজা; না পেলে
-                   টাইটেল-সার্চ (পুরনো পোস্টও পিনে আসবে); কোনোভাবেই না পেলে সেই পিন স্কিপ */
+                /* 📌 পিন রিজলভ — pid দিয়ে; না পেলে টাইটেল-সার্চ; কোনোভাবেই না পেলে স্কিপ */
                 var pinnedRows: List<MovieItem> = emptyList()
                 if (pins.isNotEmpty()) {
                     val byPid = HashMap<String, MovieItem>()
@@ -390,26 +510,32 @@ class MainActivity : AppCompatActivity() {
                         .take(10)
                 }
 
-                /* 🏷️ (v4.3) বাংলা দুই সেকশন বাংলায়, আগের ক্রমে — বাংলা মুভি আগে, তারপর বাংলা ডাব;
-                   বাকি হেডার ইংরেজিতেই */
-                val sections = ArrayList<Pair<String, List<MovieItem>>>()
-                sections.add("Recently Uploaded" to all.take(10))
-                if (series.isNotEmpty()) sections.add("Web Series" to series)   /* যত ওয়েব সিরিজ আছে ততগুলো */
-                if (bangla.isNotEmpty()) sections.add("🎬 বাংলা মুভি" to bangla.take(10))
-                if (dub.isNotEmpty()) sections.add("🎙️ বাংলা ডাব" to dub.take(10))
-                if (hindi.isNotEmpty()) sections.add("Hindi Movies" to hindi.take(10))
-                if (english.isNotEmpty()) sections.add("English Movies" to english.take(10))
-                if (horror.isNotEmpty()) sections.add("Horror Movies" to horror.take(10))
-                if (korean.isNotEmpty()) sections.add("Korean Movies" to korean.take(10))
-                if (anime.isNotEmpty()) sections.add("Anime" to anime.take(10))
+                /* 🏠 সেকশন — "Recently Uploaded" এখন র‍্যাঙ্ক-ব্যাজসহ + View All (নতুন ডিজাইন) */
+                val sections = ArrayList<HomeAdapter.Section>()
+                sections.add(HomeAdapter.Section("Recently Uploaded", all.take(10), ranked = true, viewAll = true))
+                if (series.isNotEmpty()) sections.add(HomeAdapter.Section("Web Series", series, viewAll = true))
+                if (bangla.isNotEmpty()) sections.add(HomeAdapter.Section("🎬 বাংলা মুভি", bangla.take(10), viewAll = true))
+                if (dub.isNotEmpty()) sections.add(HomeAdapter.Section("🎙️ বাংলা ডাব", dub.take(10), viewAll = true))
+                if (hindi.isNotEmpty()) sections.add(HomeAdapter.Section("Hindi Movies", hindi.take(10), viewAll = true))
+                if (english.isNotEmpty()) sections.add(HomeAdapter.Section("English Movies", english.take(10)))
+                if (horror.isNotEmpty()) sections.add(HomeAdapter.Section("Horror Movies", horror.take(10)))
+                if (korean.isNotEmpty()) sections.add(HomeAdapter.Section("Korean Movies", korean.take(10)))
+                if (anime.isNotEmpty()) sections.add(HomeAdapter.Section("Anime", anime.take(10)))
 
                 runOnUiThread {
                     homeSpinner.visibility = View.GONE
                     homeLoaded = true
                     homeAdapter?.pauseHero()
-                    homeAdapter = HomeAdapter(heroes, pinnedRows, sections) { openMovie(it) }
+                    homeAdapter = HomeAdapter(
+                        heroes, pinnedRows, sections,
+                        { openMovie(it) },
+                        { label -> goViewAll(label) }
+                    )
                     homeList.adapter = homeAdapter
                     if (all.isEmpty()) homeEmpty.visibility = View.VISIBLE
+                    /* 🔍 সার্চ-বারের অটো-স্লাইড + সার্চ-পেজের সাজেশন — একই র‍্যান্ডম পুল */
+                    setSuggests(pool)
+                    paintSuggests()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -420,11 +546,26 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /* 📌 (v5.4) টাইটেল-ম্যাচিং — ছোট হাতের + শুধু অক্ষর/সংখ্যা/বাংলা */
+    /** "View All →" — Recently Uploaded / বাংলা / হিন্দি রো-র সবগুলো মুভি-গ্রিডে খুলবে */
+    private fun goViewAll(label: String) {
+        when {
+            label.startsWith("Web Series") -> pickTab(NAV_SERIES)
+            label.startsWith("🎬 বাংলা") -> { pickTab(NAV_MOVIES); currentLabel = Config.BANGLA_MAIN_LABEL; load(true) }
+            label.startsWith("🎙️ বাংলা") -> { pickTab(NAV_MOVIES); currentLabel = Config.BANGLA_DUB_QUERY; load(true) }
+            label.startsWith("Hindi") -> { pickTab(NAV_MOVIES); currentLabel = "Hindi"; load(true) }
+            label.startsWith("English") -> { pickTab(NAV_MOVIES); currentLabel = "English"; load(true) }
+            label.startsWith("Horror") -> { pickTab(NAV_MOVIES); currentLabel = "Horror"; load(true) }
+            label.startsWith("Korean") -> { pickTab(NAV_MOVIES); currentLabel = "Korean"; load(true) }
+            label.startsWith("Anime") -> { pickTab(NAV_MOVIES); currentLabel = "Anime"; load(true) }
+            else -> pickTab(NAV_MOVIES)
+        }
+    }
+
+    /* 📌 টাইটেল-ম্যাচিং — ছোট হাতের + শুধু অক্ষর/সংখ্যা/বাংলা */
     private fun normTitle(s: String): String =
         s.lowercase().replace(Regex("[^0-9a-z\\u0980-\\u09FF]+"), " ").trim()
 
-    /** 🏷️ এক লেবেলের সর্বশেষ পোস্টগুলা (হোম সেকশনের জন্য) — এডাল্ট থাকলে ঝাপসা দেখাবে */
+    /** 🏷️ এক লেবেলের সর্বশেষ পোস্টগুলা (হোম সেকশনের জন্য) */
     private fun labelFeed(label: String): List<MovieItem> = try {
         BloggerApi.load(label, null, 1).items
     } catch (_: Exception) {
@@ -444,12 +585,82 @@ class MainActivity : AppCompatActivity() {
         emptyList()
     }
 
+    /* ══════════ 🔍 সার্চ-পেজের সাজেশন (খালি লেখা হলে) ══════════
+       📌 MovieBox-এর নিয়ম (v6.0.1): সার্চ-বারে যে নামটা স্লাইড হচ্ছিল — সেটাই
+       লিস্টের **প্রথমে**, তারপর বাকি র‍্যান্ডম মুভিগুলো */
+    private fun paintSuggests() {
+        searchUi.removeCallbacks(searchRun)
+        searchEmpty.visibility = View.GONE
+        findViewById<View>(R.id.btnRetrySearch).visibility = View.GONE
+        searchItems.clear()
+        currentHint?.let { searchItems.add(it) }
+        for (m in suggests.shuffled()) {
+            if (searchItems.size >= 15) break
+            if (currentHint != null && m.pid == currentHint?.pid) continue
+            searchItems.add(m)
+        }
+        searchAdapter.notifyDataSetChanged()
+    }
+
+    /* ══════════ 🔍 লাইভ-সার্চ — লিখলেই লিস্ট চলে আসে (MovieBox-এর মতো) ══════════ */
+
+    private fun doSearch() {
+        val q = searchInput.text?.toString()?.trim().orEmpty()
+        if (q.isEmpty()) {
+            paintSuggests()
+            return
+        }
+        searchSpinner.visibility = View.VISIBLE
+        searchEmpty.visibility = View.GONE
+        findViewById<View>(R.id.btnRetrySearch).visibility = View.GONE
+        Thread {
+            try {
+                /* ① Blogger-এর ফুল-টেক্সট সার্চ */
+                val page = BloggerApi.load(null, q, 1)
+                var results = page.items
+
+                /* ② ছোট/আংশিক কুয়েরি ("কেজি", "kg", "পার") — Blogger খুঁজে না পেলে
+                   আমাদের লাইব্রেরির ৩ পেজ টেনে ক্লায়েন্ট-সাইডে টুকরো-ম্যাচ */
+                if (results.size < 3) {
+                    try {
+                        val p1 = BloggerApi.load(null, null, 1)
+                        val all = ArrayList(p1.items)
+                        try { all.addAll(BloggerApi.load(null, null, 1 + p1.items.size).items) } catch (_: Exception) {}
+                        try { all.addAll(BloggerApi.load(null, null, 1 + all.size).items) } catch (_: Exception) {}
+                        val nq = normTitle(q)
+                        val nqs = nq.replace(" ", "")
+                        val extra = all.filter { m ->
+                            val nt = normTitle(m.title)
+                            nt.contains(nq) || (nqs.length >= 2 && nt.replace(" ", "").contains(nqs))
+                        }
+                        results = (results + extra).distinctBy { it.pid }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                runOnUiThread {
+                    searchSpinner.visibility = View.GONE
+                    searchItems.clear()
+                    searchItems.addAll(results)   /* 🔞 সার্চেও এডাল্ট আসবে — ঝাপসা + পপআপ গেট */
+                    searchAdapter.notifyDataSetChanged()
+                    if (searchItems.isEmpty()) searchEmpty.visibility = View.VISIBLE
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    searchSpinner.visibility = View.GONE
+                    searchEmpty.visibility = View.VISIBLE
+                    findViewById<View>(R.id.btnRetrySearch).visibility = View.VISIBLE
+                }
+            }
+        }.start()
+    }
+
     /* ══════════ 🎬 মুভি / 📺 ওয়েব সিরিজ গ্রিড ══════════ */
 
     private fun buildChips() {
         chips.removeAllViews()
         val names = ArrayList<String>()
-        if (tab == R.id.navSeries) {
+        if (tab == NAV_SERIES) {
             names.add("Web Series")
             for (l in Config.WEB_SERIES_LABELS) if (!names.contains(l)) names.add(l)
         } else {
@@ -457,25 +668,23 @@ class MainActivity : AppCompatActivity() {
             for (l in Config.CATEGORY_LABELS) {
                 if (!names.contains(l)) names.add(l)
             }
-            /* 🎙️ (v4.3) বাংলা ডাব চিপ ফিরিয়ে আনা — "Bangla" চিপের ঠিক আগে */
+            /* 🎙️ (v4.3) বাংলা ডাব চিপ — "Bangla" চিপের ঠিক আগে */
             val bd = names.indexOfFirst { it.equals("Bangla", true) }
             if (bd >= 0) names.add(bd, Config.BANGLA_DUB_TAB_NAME) else names.add(Config.BANGLA_DUB_TAB_NAME)
         }
         for (name in names) {
             val chip = Chip(this)
-            /* 🎬 (v4.3) সরাসরি বাংলা চিপটা বাংলায় দেখাবে */
             chip.text = if (name.equals("Bangla", true)) Config.BANGLA_TAB_NAME else name
             chip.isCheckable = true
             val isAll = name == "All" || name == "Web Series"
-            /* ট্যাবের দেখার নাম → ব্লগের আসল লেবেল (Bangla → Bengali) */
             val query = when {
-                isAll -> if (tab == R.id.navSeries) "Web Series" else null
-                name == Config.BANGLA_DUB_TAB_NAME -> Config.BANGLA_DUB_QUERY   /* 🎙️ বাংলা ডাব → Bengali লেবেল */
-                name.equals("Bangla", true) -> Config.BANGLA_MAIN_LABEL         /* 🎬 বাংলা (সরাসরি) → Bangla লেবেল */
+                isAll -> if (tab == NAV_SERIES) "Web Series" else null
+                name == Config.BANGLA_DUB_TAB_NAME -> Config.BANGLA_DUB_QUERY
+                name.equals("Bangla", true) -> Config.BANGLA_MAIN_LABEL
                 else -> name
             }
             chip.isChecked = when {
-                tab == R.id.navSeries -> name == "Web Series" && currentLabel == "Web Series"
+                tab == NAV_SERIES -> name == "Web Series" && currentLabel == "Web Series"
                 isAll -> currentLabel == null
                 else -> query == currentLabel
             }
@@ -489,7 +698,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun load(reset: Boolean) {
-        if (loading || tab == R.id.navHome) return
+        if (loading || tab == NAV_HOME) return
         if (reset) {
             items.clear()
             adapter.notifyDataSetChanged()
@@ -511,7 +720,7 @@ class MainActivity : AppCompatActivity() {
                     spinner.visibility = View.GONE
                     val fetched = page.items.size
                     items.addAll(page.items)   /* 🔞 এডাল্ট আর ডিলিট হয় না — ঝাপসা কার্ড + ১৮+ ব্যাজ */
-                    nextIndex = start + fetched          /* আসল সংখ্যা — নাহলে পেজ স্কিপ হবে */
+                    nextIndex = start + fetched
                     if (fetched < 20) endReached = true
                     adapter.notifyDataSetChanged()
                     if (items.isEmpty()) {
@@ -535,39 +744,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadMore() {
-        if (loading || endReached || items.isEmpty() || tab == R.id.navHome) return
+        if (loading || endReached || items.isEmpty() || tab == NAV_HOME) return
         load(false)
     }
 
-    /* ══════════ 🔍 সার্চ ══════════ */
-
-    private fun doSearch() {
-        val q = searchInput.text?.toString()?.trim().orEmpty()
-        if (q.isEmpty()) {
-            Toast.makeText(this, "🔎 কী খুঁজবে লিখো", Toast.LENGTH_SHORT).show()
+    /* ── 🎬 মুভি-ক্লিক — এডাল্টে আগে ১৮+ পপআপ (আগের নিয়ম অক্ষত) ── */
+    private fun openMovie(m: MovieItem) {
+        if (BloggerApi.isAdult(m)) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("18+ Adult Content")
+                .setMessage("এই কনটেন্ট শুধুমাত্র ১৮ বছর বা তার বেশি বয়সীদের জন্য।\n\nআপনি কি ১৮ বছর পার করেছেন?")
+                .setPositiveButton("হ্যাঁ, আমি ১৮+") { _, _ ->
+                    Ads.maybePosterAd(this, true)
+                    startActivity(DetailActivity.intent(this, m))
+                }
+                .setNegativeButton("না", null)
+                .setCancelable(true)
+                .show()
             return
         }
-        searchSpinner.visibility = View.VISIBLE
-        searchEmpty.visibility = View.GONE
-        findViewById<View>(R.id.btnRetrySearch).visibility = View.GONE
-        Thread {
-            try {
-                val page = BloggerApi.load(null, q, 1)
-                runOnUiThread {
-                    searchSpinner.visibility = View.GONE
-                    searchItems.clear()
-                    searchItems.addAll(page.items)   /* 🔞 সার্চেও এডাল্ট আসবে — ঝাপসা কার্ড + পপআপ গেট */
-                    searchAdapter.notifyDataSetChanged()
-                    if (searchItems.isEmpty()) searchEmpty.visibility = View.VISIBLE
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    searchSpinner.visibility = View.GONE
-                    searchEmpty.visibility = View.VISIBLE
-                    findViewById<View>(R.id.btnRetrySearch).visibility = View.VISIBLE
-                }
-            }
-        }.start()
+        Ads.maybePosterAd(this, false)
+        startActivity(DetailActivity.intent(this, m))
     }
 
     /* ══════════ 🔔 নোটিফিকেশন ══════════ */
@@ -600,8 +797,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /* 💓 লাইভ হার্টবিট — অ্যাপ সামনে খোলা থাকলে ১ মিনিট পরপর সার্ভারে বিট যায়,
-       তাতে প্যানেলের "🔴 এখন লাইভ" সংখ্যা সত্যিকারের লাইভ দেখায় */
+    /* 💓 লাইভ হার্টবিট — ১ মিনিট পরপর */
     private val beatUi = Handler(Looper.getMainLooper())
     private val beatTick = object : Runnable {
         override fun run() {
@@ -612,21 +808,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        FloatPlayer.reattach(this)         /* 🪟 ভাসমান পপআপ হোমে ফিরেও ভাসতে থাকবে */
+        FloatPlayer.reattach(this)
         Stats.beat(this)
         beatUi.removeCallbacks(beatTick)
         beatUi.postDelayed(beatTick, 60_000L)
-        homeAdapter?.resumeHero()          /* 🎬 হোমে ফিরলেই স্লাইডার চালু */
+        homeAdapter?.resumeHero()
+        if (tab == NAV_HOME) startHint()
     }
 
     override fun onPause() {
         super.onPause()
         beatUi.removeCallbacks(beatTick)
-        homeAdapter?.pauseHero()           /* 🎬 অ্যাপ না দেখলে স্লাইডার থামবে (ব্যাটারি বাঁচবে) */
+        stopHint()
+        homeAdapter?.pauseHero()
     }
 
     override fun onDestroy() {
-        FloatPlayer.onHostDestroyed(this)  /* 🪟 অ্যাপের শেষ পেজ বন্ধ হলে পপআপও বন্ধ */
+        FloatPlayer.onHostDestroyed(this)
         super.onDestroy()
+    }
+
+    companion object {
+        const val NAV_HOME = 1
+        const val NAV_MOVIES = 2
+        const val NAV_SERIES = 3
     }
 }

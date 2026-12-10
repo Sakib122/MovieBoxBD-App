@@ -14,26 +14,34 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 
 /**
- * 🏠 নেটফ্লিক্স স্টাইল হোম:
+ * 🏠 নেটফ্লিক্স স্টাইল হোম v6.0.1:
  *  — উপরে হিরো স্লাইডার: সর্বশেষ ৪টা আপলোড, ৩.৫ সেকেন্ড পরপর অটো-স্লাইড,
- *    মাঝখানে ▶ প্লে বাটন, নিচে ডট ইন্ডিকেটর — হাতে টেনেও স্লাইড করা যায়
- *  — 📌 (v5.4) তারপর "এখন সবাই যা দেখছে" পিন-রো: অ্যাডমিন প্যানেল থেকে ১–১০ নাম্বারে
- *    বসানো মুভি, গোল্ড #১–#১০ র‍্যাঙ্ক-ব্যাজ + চোখে পড়ে এমন মেসেজ — পিন না থাকলে রোটাই থাকবে না
- *  — তারপর ক্যাটাগরি অনুযায়ী আড়াআড়ি রো: Recently Uploaded, ওয়েব সিরিজ, হিন্দি, বাংলা...
+ *    নতুন ডিজাইন (নাম + হলুদ সাল + ভাষা • তারিখ + ▶ Watch Now)
+ *  — 📌 পিন-রো: অ্যাডমিন প্যানেল থেকে ১–১০ নাম্বারে বসানো মুভি
+ *  — ক্যাটাগরি রো: "Recently Uploaded" গোল্ড #১–#১০ র‍্যাঙ্ক-ব্যাজসহ + "View All →"
+ *  — 🎬💬 Movie Request + Admin Chat এখন হোমের নিচে **লক-বার** হিসেবে সবসময়
+ *    দেখা যায় (activity_main.xml-এ) — তাই এই অ্যাডাপ্টারে আর নেই
  */
 class HomeAdapter(
     private val heroes: List<MovieItem>,
     private val pinned: List<MovieItem>,   /* 📌 প্যানেলের নাম্বার-অনুযায়ী সাজানো */
-    private val sections: List<Pair<String, List<MovieItem>>>,
-    private val onClick: (MovieItem) -> Unit
+    private val sections: List<Section>,
+    private val onClick: (MovieItem) -> Unit,
+    private val onViewAll: (String) -> Unit   /* "View All →" — কোন রো */
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    private inner class Row(val title: String, val items: List<MovieItem>)
+    data class Section(
+        val title: String,
+        val items: List<MovieItem>,
+        val ranked: Boolean = false,   /* 🥇 গোল্ড #র‍্যাঙ্ক ব্যাজ (Recently Uploaded) */
+        val viewAll: Boolean = false   /* "View All →" বাটন থাকবে কি না */
+    )
 
-    private val rows: List<Row> = sections.map { Row(it.first, it.second) }
     private val hasHero get() = heroes.isNotEmpty()
     private val hasPin get() = pinned.isNotEmpty()
     private val pinPos get() = if (hasHero) 1 else 0   /* 📌 রো-টা কোন পজিশনে বসবে */
+    private val firstSectionPos: Int
+        get() = (if (hasHero) 1 else 0) + (if (hasPin) 1 else 0)
 
     /* ── 🎬 হিরো অটো-স্লাইড ── */
     private val heroHandler = Handler(Looper.getMainLooper())
@@ -50,13 +58,14 @@ class HomeAdapter(
         }
     }
 
-    /* 📌 পিন-রো: শিরোনাম + মেসেজ + নাম্বার-ব্যাজ লাগানো পোস্টারের আড়াআড়ি লিস্ট */
+    /* 📌 পিন-রো */
     inner class PinVH(v: View) : RecyclerView.ViewHolder(v) {
         val list: RecyclerView = v.findViewById(R.id.pinList)
     }
 
     class SectionVH(v: View) : RecyclerView.ViewHolder(v) {
         val title: TextView = v.findViewById(R.id.secTitle)
+        val viewAll: TextView = v.findViewById(R.id.secViewAll)
         val list: RecyclerView = v.findViewById(R.id.secList)
     }
 
@@ -67,7 +76,7 @@ class HomeAdapter(
     }
 
     override fun getItemCount(): Int =
-        rows.size + (if (hasHero) 1 else 0) + (if (hasPin) 1 else 0)
+        sections.size + (if (hasHero) 1 else 0) + (if (hasPin) 1 else 0)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         return when (viewType) {
@@ -103,13 +112,24 @@ class HomeAdapter(
             return
         }
         if (h is SectionVH) {
-            val rowIdx = pos - (if (hasHero) 1 else 0) -
-                    (if (hasPin && pos > pinPos) 1 else 0)
-            val row = rows[rowIdx]
-            h.title.text = row.title
+            val rowIdx = pos - firstSectionPos
+            if (rowIdx < 0 || rowIdx >= sections.size) return
+            val sec = sections[rowIdx]
+            h.title.text = sec.title
+            /* "View All →" — শুধু সেই রোগুলোতে যেখানে মালিকের অনুমতি আছে */
+            if (sec.viewAll) {
+                h.viewAll.visibility = View.VISIBLE
+                h.viewAll.setOnClickListener { onViewAll(sec.title) }
+            } else {
+                h.viewAll.visibility = View.GONE
+                h.viewAll.setOnClickListener(null)
+            }
             h.list.layoutManager =
                 LinearLayoutManager(h.list.context, LinearLayoutManager.HORIZONTAL, false)
-            h.list.adapter = RowItemAdapter(row.items, onClick)
+            h.list.adapter = if (sec.ranked)
+                RankRowAdapter(sec.items, onClick)
+            else
+                RowItemAdapter(sec.items, onClick)
         }
     }
 
@@ -172,7 +192,7 @@ class HomeAdapter(
         private val DOT_OFF = 0x66FFFFFF.toInt()
     }
 
-    /* ── 🎬 হিরোর এক একটা স্লাইড ── */
+    /* ── 🎬 হিরোর এক একটা স্লাইড (v6.0 নতুন ডিজাইন) ── */
     private class HeroPagerAdapter(
         private val heroes: List<MovieItem>,
         private val onClick: (MovieItem) -> Unit
@@ -181,6 +201,7 @@ class HomeAdapter(
         class VH(v: View) : RecyclerView.ViewHolder(v) {
             val img: ImageView = v.findViewById(R.id.heroImg)
             val title: TextView = v.findViewById(R.id.heroTitle)
+            val year: TextView = v.findViewById(R.id.heroYear)
             val meta: TextView = v.findViewById(R.id.heroMeta)
             val play: View = v.findViewById(R.id.heroPlay)
         }
@@ -193,14 +214,11 @@ class HomeAdapter(
 
         override fun onBindViewHolder(h: VH, pos: Int) {
             val m = heroes[pos]
-            h.title.text = m.title
-            h.meta.text = buildString {
-                append(m.labels.take(2).joinToString(" • "))
-                if (m.date.isNotBlank()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(m.date)
-                }
-            }
+            h.title.text = LangTags.cleanTitle(m.title)
+            val yr = LangTags.yearOf(m.title, m.date)
+            h.year.text = if (yr.isBlank()) "" else "($yr)"
+            h.year.visibility = if (yr.isBlank()) View.GONE else View.VISIBLE
+            h.meta.text = LangTags.heroMeta(m)
             ImageLoader.load(h.img, m.poster)
             val open = View.OnClickListener { onClick(m) }
             h.itemView.setOnClickListener(open)
@@ -208,7 +226,7 @@ class HomeAdapter(
         }
     }
 
-    /* ── 📌 পিন-রোর পোস্টার — গোল্ড #নাম্বার ব্যাজ লাগানো (v5.4) ── */
+    /* ── 📌 পিন-রোর পোস্টার — গোল্ড #নাম্বার ব্যাজ লাগানো (v5.4, অক্ষত) ── */
     private class PinRowAdapter(
         private val items: List<MovieItem>,
         private val onClick: (MovieItem) -> Unit
@@ -248,7 +266,47 @@ class HomeAdapter(
         }
     }
 
-    /* ── রো-এর ভেতরের ছোট পোস্টার লিস্ট ── */
+    /* ── 🥇 র‍্যাঙ্ক-ব্যাজসহ রো ("Recently Uploaded" — #1 #2 #3 … নতুন ডিজাইন) ── */
+    private class RankRowAdapter(
+        private val items: List<MovieItem>,
+        private val onClick: (MovieItem) -> Unit
+    ) : RecyclerView.Adapter<RankRowAdapter.VH>() {
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val img: ImageView = v.findViewById(R.id.smallImg)
+            val name: TextView = v.findViewById(R.id.smallName)
+            val scrim: View = v.findViewById(R.id.smallScrim)
+            val badge: TextView = v.findViewById(R.id.smallBadge)
+            val rank: TextView = v.findViewById(R.id.pinRank)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val v = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_movie_pinned, parent, false)
+            return VH(v)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val m = items[pos]
+            /* 🏷️ MovieBox-এর মতো সুন্দর নাম — "Fool Night (Hindi)" (সাল ছাড়া) */
+            h.name.text = LangTags.display(m.title, m.labels)
+            h.rank.text = "#${pos + 1}"
+            if (BloggerApi.isAdult(m)) {
+                h.scrim.visibility = View.VISIBLE
+                h.badge.visibility = View.VISIBLE
+                ImageLoader.load(h.img, m.poster, pixelate = true)
+            } else {
+                h.scrim.visibility = View.GONE
+                h.badge.visibility = View.GONE
+                ImageLoader.load(h.img, m.poster)
+            }
+            h.itemView.setOnClickListener { onClick(m) }
+        }
+    }
+
+    /* ── রো-এর ভেতরের ছোট পোস্টার লিস্ট (বাকি সেকশনগুলো — আগের মতো) ── */
     private inner class RowItemAdapter(
         private val items: List<MovieItem>,
         private val onClick: (MovieItem) -> Unit
@@ -271,7 +329,7 @@ class HomeAdapter(
 
         override fun onBindViewHolder(h: VH, pos: Int) {
             val m = items[pos]
-            h.name.text = m.title
+            h.name.text = LangTags.display(m.title, m.labels)   /* 🏷️ সুন্দর ডিসপ্লে-নাম */
             /* 🔞 এডাল্ট হলে পোস্টার ঝাপসা + লাল ১৮+ ব্যাজ — ক্লিকে openMovie-এর পপআপ গেট */
             if (BloggerApi.isAdult(m)) {
                 h.scrim.visibility = View.VISIBLE

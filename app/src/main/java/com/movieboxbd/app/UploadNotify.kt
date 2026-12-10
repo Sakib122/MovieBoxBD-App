@@ -23,6 +23,12 @@ import org.json.JSONObject
  *  — 🖼 নোটিফিকেশনে এখন মুভির পোস্টারও থাকে (ছোট করে নাম + ছবি —
  *    স্ক্রিনে টানলে বড় ছবিসহ খুলে) — ইউজার দেখেই বুঝে কোন মুভি এসেছে
  *  — 🚀 অ্যাডমিন প্যানেলে নতুন আপডেট দিলে সেটারও নোটিফিকেশন যায় (প্রতি ভার্সনে একবার)
+ *
+ * v6.0 (মালিকের নির্দেশ):
+ *  — 🎬 Movie Request: ইউজারের রিকোয়েস্ট করা মুভি ব্লগে আপলোড হলে (অটো-ম্যাচ /
+ *    অ্যাডমিন-মার্ক) ইউজারের নাম ধরে নোটিফিকেশন — "ইয়াসিন, আপনার মুভি চলে এসেছে!"
+ *    পোস্টারসহ, ক্লিক করলে সরাসরি মুভিতে
+ *  — 💬 Admin Chat: অ্যাডমিন উত্তর দিলে নোটিফিকেশন — ক্লিক করলে সরাসরি চ্যাটে
  */
 class UploadCheckWorker(context: Context, params: WorkerParameters) :
     Worker(context, params) {
@@ -35,6 +41,15 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
         }
         try {
             checkAppUpdate(applicationContext)
+        } catch (_: Exception) {
+        }
+        /* 🎬 v6.0 — রিকোয়েস্ট ফুলফিল + অ্যাডমিন-চ্যাট নোটিফিকেশন */
+        try {
+            checkMovieRequests(applicationContext)
+        } catch (_: Exception) {
+        }
+        try {
+            checkAdminChat(applicationContext)
         } catch (_: Exception) {
         }
         return Result.success()
@@ -211,6 +226,149 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
         if (Updater.wasNotified(ctx, info)) return
         if (Updater.postUpdateNotification(ctx, info)) {
             Updater.markNotified(ctx, info)
+        }
+    }
+
+    /* ════════════════ 🎬 v6.0 — Movie Request ফুলফিল-নোটিফিকেশন ════════════════
+       ইউজার যে নামে রিকোয়েস্ট করেছে, সেই নামের সব রিকোয়েস্ট সার্ভার থেকে চেক করে —
+       "done" হয়ে গেলে (অটো-ম্যাচ বা অ্যাডমিনের মার্ক) "ইয়াসিন, আপনার মুভি চলে এসেছে!"
+       নোটিফিকেশন — পোস্টারসহ, ক্লিক করলে সরাসরি মুভিতে। যে-গুলোর নোটিফিকেশন দেওয়া
+       হয়ে গেছে সেগুলোর আইডি মনে রাখা থাকে — দুইবার আসে না। */
+    private fun checkMovieRequests(ctx: Context) {
+        val p = ctx.getSharedPreferences("mbx_req_notify", Context.MODE_PRIVATE)
+        val name = MovieRequest.savedName(ctx)
+        if (name.isBlank()) return
+        val done = MovieRequest.fetchMine(name).filter { it.status == "done" }
+        if (done.isEmpty()) return
+        val seen = p.getStringSet("seen_ids", emptySet()) ?: emptySet()
+        val fresh = done.filter { it.id.isNotBlank() && it.id !in seen }
+        if (fresh.isEmpty()) return
+        val newSeen = HashSet(seen)
+        for (r in fresh.take(4)) {   /* একবারে সর্বোচ্চ ৪টা — নোটিফিকেশন-ঝড় যেন না হয় */
+            val display = if (r.movieTitle.isNotBlank()) r.movieTitle else r.movie
+            val movie = resolveMovie(ctx, display, r.pid)
+            notifyRequestDone(ctx, name, display, movie)
+            newSeen.add(r.id)
+        }
+        p.edit().putStringSet("seen_ids", newSeen).apply()
+    }
+
+    /** ব্লগ থেকে মুভিটা খুঁজে বের করা (ক্লিকে সরাসরি মুভি খোলার জন্য) — না পেলে null */
+    private fun resolveMovie(ctx: Context, title: String, pid: String): MovieItem? {
+        return try {
+            val page = BloggerApi.load(null, title, 1)
+            if (pid.isNotBlank()) page.items.firstOrNull { it.pid == pid }
+                ?: page.items.firstOrNull { norm(it.title) == norm(title) }
+            else page.items.firstOrNull { norm(it.title) == norm(title) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun norm(s: String): String =
+        s.lowercase().replace(Regex("[^0-9a-z\\u0980-\\u09FF]+"), " ").trim()
+
+    private fun notifyRequestDone(ctx: Context, userName: String, movieTitle: String, movie: MovieItem?) {
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(
+                    NotificationChannel("movie_request", "Movie Request উত্তর",
+                        NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) return
+
+            /* 🔞 এডাল্ট মুভি হলে আগে ১৮+ গেট (হোম খুলে) — নরমাল হলে সরাসরি মুভি */
+            val intent: Intent
+            val isAdult = movie != null && BloggerApi.isAdult(movie)
+            if (movie != null && !isAdult) {
+                intent = Intent(ctx, DetailActivity::class.java)
+                intent.putExtra("item", movie)   /* DetailActivity-র আসল এক্সট্রা-কী */
+            } else {
+                intent = Intent(ctx, MainActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                if (isAdult) intent.putExtra("open_adult", true)
+            }
+            val pi = PendingIntent.getActivity(
+                ctx, (1100 + movieTitle.hashCode()).let { if (it < 0) -it else it }, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val title = "🎬 $userName, আপনার মুভি চলে এসেছে!"
+            val body = "$movieTitle — এখনই দেখে নাও!"
+
+            val b = NotificationCompat.Builder(ctx, "movie_request")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+
+            /* 🖼 পোস্টার থাকলে নোটিফিকেশনেও ছবিটা */
+            val posterUrl = movie?.poster
+            if (!posterUrl.isNullOrBlank()) {
+                val big = loadBitmap(posterUrl, 640)
+                if (big != null) {
+                    val small = if (maxOf(big.width, big.height) > 160)
+                        Bitmap.createScaledBitmap(big, 160, 160 * big.height / big.width, true)
+                    else big
+                    b.setLargeIcon(small)
+                    b.setStyle(
+                        NotificationCompat.BigPictureStyle()
+                            .bigPicture(big)
+                            .setBigContentTitle(title)
+                            .setSummaryText("MovieBoxBD — ${movieTitle.take(60)}")
+                    )
+                }
+            }
+            nm.notify((1100 + movieTitle.hashCode()).let { if (it < 0) -it else it }, b.build())
+        } catch (_: Exception) {
+        }
+    }
+
+    /* ════════════════ 💬 v6.0 — অ্যাডমিন-চ্যাট নোটিফিকেশন ════════════════
+       অ্যাডমিন উত্তর দিলে (আনরিড আছে + নতুন মেসেজ আগের নোটিফিকেশনের পরের) —
+       "নাম, অ্যাডমিন আপনাকে মেসেজ দিয়েছে" → ক্লিক করলে সরাসরি চ্যাট খুলবে */
+    private fun checkAdminChat(ctx: Context) {
+        val p = ctx.getSharedPreferences("mbx_chat_notify", Context.MODE_PRIVATE)
+        val name = AdminChat.savedName(ctx)
+        if (name.isBlank()) return
+        val u = AdminChat.unread(name)
+        if (u.n <= 0) return
+        val lastNotif = p.getLong("last_notif", 0L)
+        if (u.lastTs <= lastNotif) return   /* এই মেসেজের নোটিফিকেশন আগেই দেওয়া হয়েছে */
+        p.edit().putLong("last_notif", u.lastTs).apply()
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(
+                    NotificationChannel("admin_chat", "অ্যাডমিন চ্যাট",
+                        NotificationManager.IMPORTANCE_HIGH)
+                )
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) return
+            val intent = Intent(ctx, MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            intent.putExtra("open_chat", true)
+            val pi = PendingIntent.getActivity(
+                ctx, 1200, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val b = NotificationCompat.Builder(ctx, "admin_chat")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("💬 $name, অ্যাডমিন আপনাকে মেসেজ দিয়েছে")
+                .setContentText("ট্যাপ করে চ্যাট খোলো — উত্তর অপেক্ষা করছে!")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            nm.notify(1200, b.build())
+        } catch (_: Exception) {
         }
     }
 }
