@@ -2,13 +2,21 @@ name: Build APK
 
 # 🔒 বিল্ড শুধুমাত্র ম্যানুয়ালি: Actions ট্যাব → Build APK → Run workflow
 # ফাইল আপলোড/কমিট দিলে আর অটোমেটিক বিল্ড হবে না।
+#
+# 🆕 v6.0: এক রানেই দুই APK তৈরি হয় আর Release-এ দুটোই ওঠে:
+#   • MovieBoxBD.apk       → ইউজারদের অ্যাপ (নতুন ডিজাইন + সার্চ + Request + Chat)
+#   • MovieBoxBDAdmin.apk  → অ্যাডমিন প্যানেলের আলাদা APK (পাসওয়ার্ড লগইন)
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: '🏷️ ভার্সন নম্বর (যেমন: 4.3) — বদলাতে না চাইলে এমনিই ঠিক'
+        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.0)'
         required: false
-        default: '4.3'
+        default: '6.0'
+      admin_version:
+        description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
+        required: false
+        default: '1.0'
 
 
 permissions:
@@ -42,34 +50,50 @@ jobs:
           fi
           echo "✅ কেস্টোর আছে — স্থায়ী কি-তে সাইন হবে"
 
-      - name: APK বিল্ড
-        run: gradle assembleDebug --no-daemon -PappVersionName=${{ github.event.inputs.version }}
+      # 🆕 v6.0 — দুই মডিউল একসাথে বিল্ড (:app + :admin)
+      - name: APK বিল্ড (ইউজার + অ্যাডমিন)
+        run: gradle assembleDebug --no-daemon -PappVersionName=${{ github.event.inputs.version }} -PadminVersionName=${{ github.event.inputs.admin_version }}
 
       - name: APK রেডি করো
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/MovieBoxBD.apk
+          cp admin/build/outputs/apk/debug/app-debug.apk out/MovieBoxBDAdmin.apk
           ls -la out/
 
       - name: 🔍 সাইনিং-কি যাচাই (স্থায়ী-কি না হলে রিলিজ হবেই না!)
         run: |
           FP=$(keytool -printcert -jarfile out/MovieBoxBD.apk | grep -o "SHA256: [0-9A-F:]*" | head -1 | sed 's/SHA256: //')
-          echo "APK-র কি: $FP"
+          echo "MovieBoxBD.apk-র কি: $FP"
           if [ "$FP" != "0A:94:A4:1C:F3:3D:BC:E6:01:41:9D:E6:B9:86:EB:A2:41:E1:CF:67:60:D4:96:FF:58:CC:95:2D:2C:C1:93:A5" ]; then
             echo "❌ স্থায়ী-কি নয় — এই APK রিলিজ করা যাবে না!"
             echo "   কারণ: app/build.gradle-এ signingConfigs ব্লক নেই বা বদলে গেছে।"
             echo "   ঠিক build.gradle (সাইনিং-ব্লকসহ) রিপোতে বসাও, তারপর আবার Run করো।"
             exit 1
           fi
+          FP2=$(keytool -printcert -jarfile out/MovieBoxBDAdmin.apk | grep -o "SHA256: [0-9A-F:]*" | head -1 | sed 's/SHA256: //')
+          echo "MovieBoxBDAdmin.apk-র কি: $FP2"
           echo "✅ স্থায়ী-কি নিশ্চিত — এই বিল্ড সব আপডেটের ওপর সরাসরি বসবে"
 
-      - name: Release-এ APK তুলো
+      - name: Release-এ দুই APK তুলো
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: MovieBoxBD v${{ github.event.inputs.version }} APK (build ${{ github.run_number }})
-          files: out/MovieBoxBD.apk
+          files: |
+            out/MovieBoxBD.apk
+            out/MovieBoxBDAdmin.apk
           body: |
             📱 MovieBoxBD v${{ github.event.inputs.version }} — নতুন APK তৈরি হয়েছে!
-            নিচের MovieBoxBD.apk ডাউনলোড করে ইনস্টল করো।
+
+            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ:
+            • নতুন ডিজাইন — MovieBoxBD লোগো-হেডার + 18+ ব্যাজ
+            • MovieBox-স্টাইল সার্চ-বার — সাম্প্রতিক মুভির নাম অটো-স্লাইড, লাইভ-সার্চ
+            • 🎬 Movie Request — নাম + মুভির নাম + সাল (ঐচ্ছিক)
+            • 💬 Admin Chat — Messenger-স্টাইল (টেক্সট + ছবি + ভয়েস)
+
+            🛠 **MovieBoxBDAdmin.apk** — অ্যাডমিন প্যানেলের আলাদা অ্যাপ (v${{ github.event.inputs.admin_version }}):
+            • ওয়েবসাইটের /admin প্যানেলের সেম পাসওয়ার্ড দিয়ে লগইন
+            • সব স্ট্যাট + মুভি-টেবিল + পিন + অ্যাড + আপডেট-ব্রডকাস্ট
+            • 💬 চ্যাট ও 🎬 Movie Request নেটিভ স্ক্রিন — সব জায়গা থেকেই কন্ট্রোল
           make_latest: true
