@@ -58,7 +58,7 @@ jobs:
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/MovieBoxBD.apk
-          cp admin/build/outputs/apk/debug/app-debug.apk out/MovieBoxBDAdmin.apk
+          cp admin/build/outputs/apk/debug/admin-debug.apk out/MovieBoxBDAdmin.apk
           ls -la out/
 
       - name: 🔍 সাইনিং-কি যাচাই (স্থায়ী-কি না হলে রিলিজ হবেই না!)
