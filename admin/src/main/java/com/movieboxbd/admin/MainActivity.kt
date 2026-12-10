@@ -125,7 +125,16 @@ class MainActivity : AppCompatActivity() {
                 2 -> {
                     refreshReqs(); toast("রিকোয়েস্ট-লিস্ট রিফ্রেশ হয়েছে 🔄")
                 }
-                else -> webView.reload()
+                else -> {
+                    /* 🛠 v6.0.2 ফিক্স: আগে শুধু webView.reload() হতো — কোনো মেসেজ
+                       আসত না, ক্যাশের পুরনো পেজই দেখাত। এখন ক্যাশ বাদ দিয়ে
+                       /admin?refresh=1 লোড হয় (সার্ভার ব্লগ-লিস্টও জোর করে টানে)
+                       + সাথে সাথে টোস্ট ফিডব্যাক। */
+                    toast("ড্যাশবোর্ড রিফ্রেশ হচ্ছে 🔄")
+                    webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                    webView.loadUrl(ACfg.base() + "/admin?refresh=1")
+                    webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                }
             }
         }
         /* 🔄 প্রতিটা প্যানেলের নিজের কোণায় রিলোড-আইকন */

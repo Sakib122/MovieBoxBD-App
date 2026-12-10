@@ -162,7 +162,8 @@ class ChatActivity : AppCompatActivity() {
 
     /* ── মেসেজ টানা — টানলেই ইউজারের মেসেজ 'পড়া-মার্ক' হয় (আনরিড ব্যাজ নামবে) ── */
     private fun fetch(full: Boolean = false) {
-        val after = if (full) 0L else lastTs
+        /* 🛠 ফিক্স: lastTs মিলিসেকেন্ডে, সার্ভার after সেকেন্ডে চেনে — /1000 করতে হবে */
+        val after = if (full) 0L else lastTs / 1000
         Thread {
             val fresh = AdminApi.messages(name, after)
             runOnUiThread {
