@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 💓 (v5.7) অ্যাড-গেটের "১০ সেকেন্ড পূর্ণ" সিগন্যালের ব্যাকআপ ভাইব্রেশন (প্রধান সিগন্যাল টং সাউন্ড) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 🎤 (v6.0) Admin Chat-এ ভয়েস-মেসেজ রেকর্ড করার জন্য (রানটাইমেই অনুমতি চাওয়া হয়) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- 🛠 v2.6.1 বড় ফিক্স: Android 11+ (API 30+) এ নতুন "Package Visibility" রুল —
          এই <queries> ছাড়া অ্যাপটা MX Player / VLC ইনস্টল থাকলেও দেখতেই পায় না,
@@ -50,6 +52,20 @@
             android:name=".AdultActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+
+        <!-- 🎬 (v6.0) Movie Request — নাম → মুভির নাম → সাল (ঐচ্ছিক) -->
+        <activity
+            android:name=".MovieRequestActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 💬 (v6.0) Admin Chat — Messenger-স্টাইল চ্যাট (টেক্সট + ছবি + ভয়েস) -->
+        <activity
+            android:name=".AdminChatActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".PlayerActivity"
