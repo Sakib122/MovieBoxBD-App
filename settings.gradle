@@ -19,3 +19,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MovieBoxBD"
 include ':app'
+include ':admin'   /* 🛠 v6.0 — অ্যাডমিন প্যানেলের আলাদা APK (MovieBoxBDAdmin) */
