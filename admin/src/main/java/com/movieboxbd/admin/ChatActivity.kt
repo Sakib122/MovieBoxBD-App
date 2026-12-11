@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -24,15 +25,28 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 
 /**
- * 💬 অ্যাডমিনের ইনবক্স (v6.0) — Messenger-স্টাইল নেটিভ চ্যাট:
+ * 💬 অ্যাডমিনের ইনবক্স (v6.0.3) — Telegram-স্টাইল নেটিভ চ্যাট:
  *  • ইউজারের মেসেজ সাথে সাথে এসে বসে (৪ সেকেন্ড পোলিং) + পড়া-মার্ক অটো
- *  • উত্তর: টেক্সট + 📷 ছবি/স্ক্রিনশট + 🎤 ভয়েস — ইউজারের অ্যাপে নোটিফিকেশন যায়
- *  • ওয়েব প্যানেলের চ্যাটের সাথে একই সার্ভার — দুই জায়গা থেকেই একই ইনবক্স
+ *  • উত্তর: টেক্সট + 📷 ছবি/স্ক্রিনশট + 🎤 ভয়েস — ইউজারের অ্যাপে সাথে সাথে
+ *    নোটিফিকেশন যায় (ইউজার-অ্যাপের NotifyService)
+ *  • 🎤 ভয়েস Telegram-স্টাইল: চেপে ধরো → উপরে টানলে লক 🔒 → ✓ পাঠাও / ✕ বাতিল;
+ *    লক না করে ছেড়ে দিলে সাথে সাথে সেন্ড
+ *  • 🛠 v6.0.3 ডুপ্লিকেট-ফিক্স: সার্ভারের unique mid দেখে dedupe + after পুরো
+ *    প্রিসিশনে (আগে প্রতি পোলে একই মেসেজ বারবার বসে যাচ্ছিল)
  */
 class ChatActivity : AppCompatActivity() {
+
+    companion object {
+        /* 🔔 AdminNotifyService এটা দেখে বোঝে — ইনবক্স খোলা থাকলে আলাদা নোটিফিকেশন দেয় না */
+        @Volatile var inboxVisible = false
+
+        fun intent(ctx: Context, chatName: String): Intent =
+            Intent(ctx, ChatActivity::class.java).putExtra("name", chatName)
+    }
 
     private lateinit var list: RecyclerView
     private lateinit var input: EditText
@@ -40,11 +54,15 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var btnPick: ImageButton
     private lateinit var btnVoice: ImageButton
     private lateinit var peerName: TextView
+    private lateinit var recSend: TextView
+    private lateinit var recCancel: TextView
 
     private val msgs = ArrayList<AdminApi.Msg>()
+    private val seenKeys = HashSet<String>()   /* 🛠 dedupe: mid/লোকাল-কী */
     private lateinit var adapter: MsgAdapter
     private var name = ""
-    private var lastTs = 0L
+    private var lastSec = 0.0                  /* 🛠 সেকেন্ড-ফ্লোট (পুরো প্রিসিশন) */
+    private var localSeq = 0
 
     private val ui = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
@@ -54,12 +72,13 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /* 🎤 হোল্ড-টু-রেকর্ড (WhatsApp-স্টাইল) + ▶ প্লে-ব্যাক */
+    /* 🎤 হোল্ড-টু-রেকর্ড (Telegram-স্টাইল) + ▶ প্লে-ব্যাক */
     private var recorder: MediaRecorder? = null
     private var voiceFile: File? = null
     private var recActive = false
-    private var recCancelFlag = false
+    private var recLocked = false
     private var recStartMs = 0L
+    private var recStartY = 0f
     private var player: MediaPlayer? = null
     private var playingMid = ""
     private val recUi = Handler(Looper.getMainLooper())
@@ -72,11 +91,6 @@ class ChatActivity : AppCompatActivity() {
             recTimer?.text = (s / 60).toString() + ":" + String.format("%02d", s % 60)
             recUi.postDelayed(this, 250L)
         }
-    }
-
-    companion object {
-        fun intent(ctx: Context, chatName: String): Intent =
-            Intent(ctx, ChatActivity::class.java).putExtra("name", chatName)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +108,8 @@ class ChatActivity : AppCompatActivity() {
         recBar = findViewById(R.id.recBar)
         recTimer = findViewById(R.id.recTimer)
         recHint = findViewById(R.id.recHint)
+        recSend = findViewById(R.id.recSend)
+        recCancel = findViewById(R.id.recCancel)
 
         adapter = MsgAdapter()
         val lm = LinearLayoutManager(this)
@@ -107,34 +123,35 @@ class ChatActivity : AppCompatActivity() {
             fetch(full = true)
             toast("চ্যাট রিফ্রেশ হয়েছে 🔄")
         }
-        findViewById<TextView>(R.id.recCancel)?.setOnClickListener {
-            recCancelFlag = true
-            endHold()
-        }
+        /* 🗑 v6.0.4 — ওই ইউজারের পুরো চ্যাট একবারে খালি (শুধু অ্যাডমিনই পারে) */
+        findViewById<ImageButton>(R.id.btnInboxClear).setOnClickListener { confirmClearChat() }
+        recCancel.setOnClickListener { cancelRecording() }
+        recSend.setOnClickListener { finishLockedRecording() }
         btnSend.setOnClickListener { sendText() }
         btnPick.setOnClickListener { pickImage() }
 
-        /* 🎤 চেপে ধরলে রেকর্ড + টাইমার, ছাড়লেই সেন্ড, বাঁয়ে টানলে বাতিল (WhatsApp-স্টাইল) */
+        /* 🎤 Telegram-স্টাইল: চেপে ধরো → (উপরে টানলে লক) → ছেড়ে দিলে:
+             লক থাকলে রেকর্ডিং চলতেই থাকবে (✓ পাঠাও / ✕ বাতিল)
+             লক না থাকলে সাথে সাথে সেন্ড */
         btnVoice.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    if (!recActive) beginHold()
-                    true
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    if (recActive) {
-                        val cancelNow = ev.x < -90f
-                        if (cancelNow != recCancelFlag) {
-                            recCancelFlag = cancelNow
-                            recHint?.text = if (cancelNow) "↩ ছাড়লে বাতিল হবে"
-                            else "◀ বাঁ দিকে টানলে বাতিল · ছেড়ে দিলেই পাঠাবে"
-                        }
+                MotionEvent.ACTION_DOWN -> {
+                    if (!recActive) {
+                        recStartY = ev.rawY
+                        beginHold()
                     }
                     true
                 }
-                android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> {
-                    if (recActive) endHold()
+                MotionEvent.ACTION_MOVE -> {
+                    if (recActive && !recLocked && (recStartY - ev.rawY) > 130f) {
+                        recLocked = true
+                        lockRecording()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
+                    if (recActive && !recLocked) endHold()   /* লক না থাকলে ছেড়ে দিলেই সেন্ড */
                     true
                 }
                 else -> false
@@ -144,53 +161,89 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        inboxVisible = true
         fetch(full = true)
         ui.postDelayed(poll, 4000L)
     }
 
     override fun onPause() {
         super.onPause()
+        inboxVisible = false
         ui.removeCallbacks(poll)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        inboxVisible = false
         recUi.removeCallbacks(recTick)
         try { recorder?.release() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
     }
 
+    /* ── 🛠 dedupe-সহ মেসেজ যোগ: mid এক হলে আর বসাবে না ── */
+    private fun addFresh(fresh: List<AdminApi.Msg>): Int {
+        var added = 0
+        for (m in fresh) {
+            val key = if (m.mid.isNotBlank()) m.mid else "S" + m.sec
+            if (key in seenKeys) continue
+            seenKeys.add(key)
+            msgs.add(m)
+            added++
+        }
+        return added
+    }
+
     /* ── মেসেজ টানা — টানলেই ইউজারের মেসেজ 'পড়া-মার্ক' হয় (আনরিড ব্যাজ নামবে) ── */
     private fun fetch(full: Boolean = false) {
-        /* 🛠 ফিক্স: lastTs মিলিসেকেন্ডে, সার্ভার after সেকেন্ডে চেনে — /1000 করতে হবে */
-        val after = if (full) 0L else lastTs / 1000
+        /* 🛠 v6.0.3: after এখন পুরো প্রিসিশনের সেকেন্ড-ফ্লোট */
+        val after = if (full) 0.0 else lastSec
         Thread {
             val fresh = AdminApi.messages(name, after)
             runOnUiThread {
-                if (fresh.isEmpty()) return@runOnUiThread
                 if (full) {
                     msgs.clear()
-                    lastTs = 0
+                    seenKeys.clear()
+                    lastSec = 0.0
                 }
-                msgs.addAll(fresh)
-                for (m in fresh) if (m.ts > lastTs) lastTs = m.ts
-                adapter.notifyDataSetChanged()
-                list.scrollToPosition((msgs.size - 1).coerceAtLeast(0))
+                val added = addFresh(fresh)
+                for (m in fresh) if (m.sec > lastSec) lastSec = m.sec
+                if (added > 0) {
+                    adapter.notifyDataSetChanged()
+                    list.scrollToPosition((msgs.size - 1).coerceAtLeast(0))
+                }
             }
         }.start()
+    }
+
+    /* optimistic কপি তুলে ফেলা (সার্ভার-কপি এসে গেলে) */
+    private fun dropLocal(key: String) {
+        var idx = -1
+        for (i in msgs.indices) if (msgs[i].mid == key) { idx = i; break }
+        if (idx >= 0) {
+            msgs.removeAt(idx)
+            seenKeys.remove(key)
+            adapter.notifyDataSetChanged()
+        }
     }
 
     private fun sendText() {
         val text = input.text?.toString()?.trim().orEmpty()
         if (text.isBlank()) return
         input.setText("")
-        msgs.add(AdminApi.Msg("a", "text", text, "", System.currentTimeMillis()))
+        localSeq++
+        val key = "L$localSeq"
+        msgs.add(AdminApi.Msg("a", "text", text, "", System.currentTimeMillis(), 0.0, key))
+        seenKeys.add(key)
         adapter.notifyDataSetChanged()
         list.scrollToPosition(msgs.size - 1)
+        val myKey = key
         Thread {
-            val ok = AdminApi.send(name, text)
-            runOnUiThread { if (!ok) toast("পাঠানো যায়নি — আবার চেষ্টা করুন") }
-            fetch()
+            val r = AdminApi.send(name, text)
+            runOnUiThread {
+                if (r.ok) dropLocal(myKey)
+                else toast("পাঠানো যায়নি — আবার চেষ্টা করুন")
+            }
+            if (r.ok) fetch()
         }.start()
     }
 
@@ -228,8 +281,8 @@ class ChatActivity : AppCompatActivity() {
                     f.delete()
                     return@Thread
                 }
-                val ok = AdminApi.send(name, "", image = f)
-                runOnUiThread { if (!ok) toast("ছবি পাঠানো যায়নি") }
+                val r = AdminApi.send(name, "", image = f)
+                runOnUiThread { if (!r.ok) toast("ছবি পাঠানো যায়নি") }
             } catch (_: Exception) {
                 runOnUiThread { toast("ছবি পাঠানো যায়নি") }
             } finally {
@@ -241,7 +294,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
-    /* ══════════ 🎤 হোল্ড-টু-রেকর্ড ══════════ */
+    /* ══════════ 🎤 হোল্ড-টু-রেকর্ড (Telegram-স্টাইল) ══════════ */
 
     private fun beginHold() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -254,28 +307,67 @@ class ChatActivity : AppCompatActivity() {
         recStartMs = System.currentTimeMillis()
         if (!startRecorder()) return
         recActive = true
-        recCancelFlag = false
+        recLocked = false
         recBar?.visibility = View.VISIBLE
+        recSend.visibility = View.GONE
         recTimer?.text = "0:00"
-        recHint?.text = "◀ বাঁ দিকে টানলে বাতিল · ছেড়ে দিলেই পাঠাবে"
+        recHint?.text = "↕ উপরে টানলে লক হবে 🔒 · ছেড়ে দিলেই পাঠাবে"
         btnVoice.setImageResource(R.drawable.ic_close)
         recUi.removeCallbacks(recTick)
         recUi.postDelayed(recTick, 250L)
     }
 
+    /** উপরে টেনে লক — আঙুল তুললেও রেকর্ডিং চলতে থাকবে */
+    private fun lockRecording() {
+        recSend.visibility = View.VISIBLE
+        recHint?.text = "🔒 লক হয়েছে — ✓ দিলে পাঠাবে, ✕ দিলে বাতিল"
+        btnVoice.setImageResource(R.drawable.ic_mic)
+    }
+
+    /** লক অবস্থায় ✓ — রেকর্ডিং শেষ করে পাঠাও */
+    private fun finishLockedRecording() {
+        if (!recActive) return
+        recActive = false
+        recLocked = false
+        recUi.removeCallbacks(recTick)
+        recBar?.visibility = View.GONE
+        recSend.visibility = View.GONE
+        btnVoice.setImageResource(R.drawable.ic_mic)
+        val f = stopRecorder()
+        if (f == null || f.length() < 1200) {
+            f?.delete()
+            toast("রেকর্ডিংটা খুব ছোট — আবার চেষ্টা করো 🎤")
+            return
+        }
+        Toast.makeText(this, "ভয়েস পাঠানো হচ্ছে…", Toast.LENGTH_SHORT).show()
+        sendVoiceFile(f)
+    }
+
+    /** ✕ বাতিল — যে-কোনো সময়ে */
+    private fun cancelRecording() {
+        if (!recActive) return
+        recActive = false
+        recLocked = false
+        recUi.removeCallbacks(recTick)
+        recBar?.visibility = View.GONE
+        recSend.visibility = View.GONE
+        btnVoice.setImageResource(R.drawable.ic_mic)
+        val f = stopRecorder()
+        f?.delete()
+        toast("ভয়েস বাতিল হয়েছে")
+    }
+
+    /** লক ছাড়া ছেড়ে দিলে — সাথে সাথে সেন্ড */
     private fun endHold() {
         if (!recActive) return
         recActive = false
+        recLocked = false
         val dur = System.currentTimeMillis() - recStartMs
         recUi.removeCallbacks(recTick)
         recBar?.visibility = View.GONE
+        recSend.visibility = View.GONE
         btnVoice.setImageResource(R.drawable.ic_mic)
         val f = stopRecorder()
-        if (recCancelFlag) {
-            f?.delete()
-            toast("ভয়েস বাতিল হয়েছে")
-            return
-        }
         if (f == null || f.length() < 1200 || dur < 800) {
             f?.delete()
             toast("মাইক চেপে ধরে কথা বলো 🎤 — ছেড়ে দিলেই পাঠাবে")
@@ -321,10 +413,10 @@ class ChatActivity : AppCompatActivity() {
 
     private fun sendVoiceFile(f: File) {
         Thread {
-            val ok = AdminApi.send(name, "", voice = f)
-            runOnUiThread { if (!ok) toast("ভয়েস পাঠানো যায়নি") }
+            val r = AdminApi.send(name, "", voice = f)
+            runOnUiThread { if (!r.ok) toast("ভয়েস পাঠানো যায়নি") }
             f.delete()
-            fetch()
+            if (r.ok) fetch()
         }.start()
     }
 
@@ -363,6 +455,57 @@ class ChatActivity : AppCompatActivity() {
         } catch (_: Exception) {
             toast("ভয়েস বাজানো যায়নি")
         }
+    }
+
+    /* ══════════ 🗑 v6.0.4 শুধু-অ্যাডমিন ডিলিট/ক্লিন ══════════ */
+
+    /** ইনবক্স-হেডারের 🧹 — এই ইউজারের পুরো চ্যাট খালি */
+    private fun confirmClearChat() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🗑 পুরো চ্যাট খালি করবে?")
+            .setMessage("$name-এর সব মেসেজ (ইউজারের + তোমার উত্তর) মুছে যাবে — ফেরানো যাবে না।")
+            .setPositiveButton("হ্যাঁ, খালি করো") { _, _ ->
+                Thread {
+                    val ok = AdminApi.clearChat(name)
+                    runOnUiThread {
+                        if (ok) {
+                            toast("চ্যাট খালি হয়ে গেছে 🧹")
+                            fetch(full = true)
+                        } else toast("খালি করা যায়নি — আবার চেষ্টা করো")
+                    }
+                }.start()
+            }
+            .setNegativeButton("না", null)
+            .show()
+    }
+
+    /** যে-কোনো মেসেজে লং-প্রেস — শুধু ওই একটা মেসেজ ডিলিট (unique mid ধরে) */
+    private fun confirmDeleteMsg(m: AdminApi.Msg) {
+        if (m.mid.isBlank()) {
+            toast("এটা এখনো সার্ভারে পৌঁছায়নি — একটু পরে চেষ্টা করো")
+            return
+        }
+        val preview = when (m.type) {
+            "voice" -> "🎤 ভয়েস মেসেজ"
+            "img" -> "📷 ছবি"
+            else -> m.text.take(60)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🗑 মেসেজ ডিলিট করবে?")
+            .setMessage("দুই পক্ষের চ্যাট থেকেই এই মেসেজটা মুছে যাবে:\n\n\"$preview\"")
+            .setPositiveButton("ডিলিট") { _, _ ->
+                Thread {
+                    val ok = AdminApi.deleteMsg(name, m.mid)
+                    runOnUiThread {
+                        if (ok) {
+                            toast("মেসেজ ডিলিট হয়েছে 🗑")
+                            fetch(full = true)
+                        } else toast("ডিলিট হয়নি — আবার চেষ্টা করো")
+                    }
+                }.start()
+            }
+            .setNegativeButton("বাতিল", null)
+            .show()
     }
 
     /* ══════════ মেসেজ-বাবল অ্যাডাপ্টার (ডানে ইউজার, বাঁয়ে আমার উত্তর — উল্টো) ══════════ */
@@ -426,6 +569,9 @@ class ChatActivity : AppCompatActivity() {
             h.time.text = if (m.ts > 0)
                 java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US)
                     .format(java.util.Date(m.ts)) else ""
+
+            /* 🗑 v6.0.4 — যে-কোনো মেসেজে (নিজের/ইউজারের) লং-প্রেস = ডিলিট-অপশন */
+            h.itemView.setOnLongClickListener { confirmDeleteMsg(m); true }
         }
     }
 
