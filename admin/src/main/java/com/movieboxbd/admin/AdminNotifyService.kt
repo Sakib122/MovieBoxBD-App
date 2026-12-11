@@ -110,23 +110,19 @@ class AdminNotifyService : android.app.Service() {
                 }
                 lastUnread = st.unreadN
 
-                /* ② নতুন মুভি-রিকোয়েস্ট (new_req.ts = এই ব্যাচের সর্বোচ্চ ts;
-                   ওয়াটারমার্ক এগিয়ে নিলে পরের পোলে একই রিকোয়েস্ট আর দেখাবে না) */
-                if (st.newReqN > 0) {
-                    notifyNewReq(st.newReqN, st.newReqName, st.newReqMovie)
-                    val latestTs = fetchLatestReqSec()
-                    if (latestTs > lastReqSec)
-                        p.edit().putString("last_req_sec", latestTs.toString()).apply()
+                /* ② নতুন মুভি-রিকোয়েস্ট — 🛠 v6.0.5 ফিক্স: পোল-রেসপন্সের নিজের
+                   new_req.ts-ই ওয়াটারমার্ক। আগে আলাদা requests()-কল দিয়ে
+                   ওয়াটারমার্ক এগিয়ে নিত — সেই কল ফেল করলেই একই রিকোয়েস্টের
+                   নোটিফিকেশন বারবার আসত। এখন এই এক কলেই নোটিফাই + কনজিউম:
+                   একবারই আসবে, নতুন রিকোয়েস্ট এলে আবার নতুন করে আসবে। */
+                if (st.newReqN > 0 && st.newReqTs > lastReqSec) {
+                    if (hasNotifPermission())
+                        notifyNewReq(st.newReqN, st.newReqName, st.newReqMovie)
+                    p.edit().putString("last_req_sec", st.newReqTs.toString()).apply()
                 }
             } catch (_: Exception) {
             }
         }.start()
-    }
-
-    /* রিকোয়েস্ট-লিস্টের সর্বোচ্চ ts নিয়ে আসা (ব্যাচ-কনজিউম) — এক ছোট কল */
-    private fun fetchLatestReqSec(): Double {
-        val items = AdminApi.requests()
-        return items.maxOfOrNull { it.ts / 1000.0 } ?: 0.0
     }
 
     private fun hasNotifPermission(): Boolean {
