@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [Ad] হলুদ ব্যাজ — AdGuard-বারের বাঁ কোণায় (v6.2 ফিক্স: app মডিউলেও এই drawable লাগবেই —
+     আগে শুধু admin মডিউলে ছিল, তাই GitHub Actions-এ AAPT "resource not found" এরর দিত) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFD400" />
+    <corners android:radius="5dp" />
+</shape>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- লাল গোল ✕ বাটন — AdGuard-বারের ডান কোণায় (v6.2 ফিক্স: app মডিউলেও এই drawable লাগবেই —
+     আগে শুধু admin মডিউলে ছিল, তাই GitHub Actions-এ AAPT "resource not found" এরর দিত) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#E53935" />
+</shape>
