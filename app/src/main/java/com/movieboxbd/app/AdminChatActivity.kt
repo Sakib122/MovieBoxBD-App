@@ -210,7 +210,9 @@ class AdminChatActivity : AppCompatActivity() {
     /* ── সার্ভার থেকে নতুন মেসেজ টানা (থ্রেডে) — শেষে অ্যাডমিন-সিন মার্ক ── */
     private fun fetchMessages(full: Boolean = false) {
         val n = name
-        val after = if (full) 0L else lastTs
+        /* 🛠 ফিক্স: lastTs মিলিসেকেন্ডে রাখা হয় (দেখানোর সময়ের জন্য), কিন্তু সার্ভার
+           after সেকেন্ডে চেনে — /1000 না করলে প্রথম লোডের পর নতুন মেসেজ আর আসত না */
+        val after = if (full) 0L else lastTs / 1000
         Thread {
             val fresh = AdminChat.messages(n, after)
             if (full && fresh.isNotEmpty()) AdminChat.markSeen(n)
