@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🛡 AdGuard — ইন-অ্যাপ অ্যাড-স্ক্রিন (v6.1):
+     উপরে [Ad] ব্যাজ + আমাদের লোগো + MovieBoxBD.xyz + "Close in Ns" + লাল ✕,
+     নিচে ওয়েবভিউতে অ্যাডটাই চলে — সেকেন্ড শেষ হলে নিজে থেকেই বন্ধ -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A0F18"
+    android:orientation="vertical">
+
+    <!-- উপরের বার -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="#101826"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp">
+
+        <TextView
+            android:id="@+id/adBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_ad_badge"
+            android:gravity="center"
+            android:minWidth="34dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Ad"
+            android:textColor="#1A1A1A"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/adLogo"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="10dp"
+            android:contentDescription="logo"
+            android:src="@mipmap/ic_launcher" />
+
+        <TextView
+            android:id="@+id/adBrand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:maxWidth="170dp"
+            android:maxLines="1"
+            android:text="MovieBoxBD.xyz"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/adCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Close in 10s"
+            android:textColor="#C9D4E8"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/adCloseBtn"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_ad_close"
+            android:contentDescription="close"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- লোড-প্রগ্রেস -->
+    <ProgressBar
+        android:id="@+id/adProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:max="100"
+        android:progressTint="#E53935" />
+
+    <!-- অ্যাডটা অ্যাপের ভেতরেই -->
+    <WebView
+        android:id="@+id/adWeb"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>
