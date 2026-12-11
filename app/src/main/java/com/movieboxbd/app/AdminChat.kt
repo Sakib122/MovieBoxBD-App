@@ -43,13 +43,23 @@ object AdminChat {
     fun mediaUrl(mid: String): String =
         Config.ADMIN_API.trimEnd('/') + "/media/" + mid
 
-    /* ── চ্যাটের নাম (প্রথমবার ইউজার নিজে দেবে) ── */
-    fun savedName(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("name", "").orEmpty()
+    /* ── নাম একবারই (v6.0.5): চ্যাট আর রিকোয়েস্ট দুই জায়গায় একই নাম চলে ──
+       রিকোয়েস্টে নাম দিয়ে থাকলে চ্যাট আর নাম চাইবে না (উল্টোটাও সেই-সেই)।
+       পুরনো ইউজারদের জন্য mbx_requests-এর নামও ফলব্যাক হিসেবে চেনা হয়। */
+    fun savedName(ctx: Context): String {
+        val own = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("name", "").orEmpty()
+        if (own.isNotBlank()) return own
+        return ctx.getSharedPreferences("mbx_requests", Context.MODE_PRIVATE)
+            .getString("name", "").orEmpty()
+    }
 
     fun saveName(ctx: Context, name: String) {
+        val n = name.take(40)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString("name", name.take(40)).apply()
+            .edit().putString("name", n).apply()
+        ctx.getSharedPreferences("mbx_requests", Context.MODE_PRIVATE)
+            .edit().putString("name", n).apply()
     }
 
     /* ── 🎤 ভয়েস ফাইল সেভ করার জায়গা ── */
