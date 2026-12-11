@@ -166,10 +166,11 @@ class NotifyService : android.app.Service() {
         }.start()
     }
 
-    private fun hasNotifPermission(): Boolean =
-        Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-            == PackageManager.PERMISSION_GRANTED
+    private fun hasNotifPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
     /* 💬 অ্যাডমিনের নতুন মেসেজ — ট্যাপে সরাসরি চ্যাট */
     private fun notifyChat(name: String, type: String, text: String) {
