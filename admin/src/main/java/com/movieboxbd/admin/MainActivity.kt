@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -53,7 +54,54 @@ class MainActivity : AppCompatActivity() {
     private lateinit var reqAdapter: ReqRowAdapter
     private var curTab = 0   /* 🔄 ০=ড্যাশবোর্ড, ১=চ্যাট, ২=রিকোয়েস্ট — রিলোড কোনটা করবে */
 
+    companion object {
+        /* 🔔 AdminNotifyService এটা দেখে বোঝে — অ্যাপ সামনে খোলা থাকলে আলাদা নোটিফিকেশন বন্ধ */
+        @Volatile var uiVisible = false
+    }
+
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    /* ══════════ 🗑 v6.0.4 শুধু-অ্যাডমিন চ্যাট-ক্লিন ══════════ */
+
+    /** চ্যাট-লিস্টের রো 🗑 — ওই ইউজারের পুরো চ্যাট খালি */
+    private fun confirmClearChat(name: String) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("🗑 $name-এর পুরো চ্যাট খালি করবে?")
+            .setMessage("সব মেসেজ (ইউজারের + তোমার উত্তর) মুছে যাবে — ফেরানো যাবে না।")
+            .setPositiveButton("হ্যাঁ, খালি করো") { _, _ ->
+                Thread {
+                    val ok = AdminApi.clearChat(name)
+                    runOnUiThread {
+                        if (ok) {
+                            toast("$name-এর চ্যাট খালি হয়ে গেছে 🧹")
+                            refreshChats()
+                        } else toast("খালি করা যায়নি — আবার চেষ্টা করো")
+                    }
+                }.start()
+            }
+            .setNegativeButton("না", null)
+            .show()
+    }
+
+    /** চ্যাট-প্যানের হেডার 🧹 — সব ইউজারের সব চ্যাট টোটালি ক্লিন (ডাবল-কনফার্ম) */
+    private fun confirmClearAllChats() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("⚠️ সব ইউজারের সব চ্যাট মুছবে?")
+            .setMessage("এটা সব ইউজারের চ্যাট একসাথে খালি করবে — একটা মেসেজও থাকবে না, ফেরানো যাবে না।")
+            .setPositiveButton("না, থাক", null)
+            .setNegativeButton("হ্যাঁ, সব মুছে দাও") { _, _ ->
+                Thread {
+                    val ok = AdminApi.clearAllChats()
+                    runOnUiThread {
+                        if (ok) {
+                            toast("সব চ্যাট খালি — টোটালি ক্লিন 🧹")
+                            refreshChats()
+                        } else toast("ক্লিন করা যায়নি — আবার চেষ্টা করো")
+                    }
+                }.start()
+            }
+            .show()
+    }
 
     /* 🔔 ব্যাকগ্রাউন্ড পোলিং — ইউজারের নতুন মেসেজে নোটিফিকেশন */
     private val ui = Handler(Looper.getMainLooper())
@@ -94,9 +142,11 @@ class MainActivity : AppCompatActivity() {
         unreadBadge = findViewById(R.id.unreadBadge)
         reqBadge = findViewById(R.id.reqBadge)
 
-        chatAdapter = ChatRowAdapter(chats) { row ->
-            startActivity(ChatActivity.intent(this, row.name))
-        }
+        chatAdapter = ChatRowAdapter(
+            chats,
+            { row -> startActivity(ChatActivity.intent(this, row.name)) },
+            { name -> confirmClearChat(name) }
+        )
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = chatAdapter
 
@@ -141,6 +191,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btnReloadChats).setOnClickListener {
             refreshChats(); toast("চ্যাট-লিস্ট রিফ্রেশ হয়েছে 🔄")
         }
+        /* 🗑 v6.0.4 — সব ইউজারের সব চ্যাট একসাথে টোটালি ক্লিন (শুধু অ্যাডমিন পারে) */
+        findViewById<ImageButton>(R.id.btnClearAllChats).setOnClickListener {
+            confirmClearAllChats()
+        }
         findViewById<ImageButton>(R.id.btnReloadReqs).setOnClickListener {
             refreshReqs(); toast("রিকোয়েস্ট-লিস্ট রিফ্রেশ হয়েছে 🔄")
         }
@@ -158,6 +212,13 @@ class MainActivity : AppCompatActivity() {
         show(if (intent?.getIntExtra("tab", 0) == 1) 1 else 0)
 
         askNotifPermission()
+
+        /* 🔔 v6.0.3 — ব্যাকগ্রাউন্ড ইনস্ট্যান্ট-নোটিফিকেশন সার্ভিস (অ্যাপ বন্ধ থাকলেও) */
+        try {
+            val svc = Intent(this, AdminNotifyService::class.java)
+            ContextCompat.startForegroundService(this, svc)
+        } catch (_: Exception) {
+        }
     }
 
     private fun show(i: Int) {
@@ -180,6 +241,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        uiVisible = true
         refreshChats()
         refreshReqs()
         ui.postDelayed(poll, 1500L)
@@ -187,6 +249,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        uiVisible = false
         ui.removeCallbacks(poll)
     }
 
@@ -271,7 +334,8 @@ class MainActivity : AppCompatActivity() {
     /* ══════════ 💬 চ্যাট-লিস্টের সারি ══════════ */
     private class ChatRowAdapter(
         val items: List<AdminApi.ChatRow>,
-        val onClick: (AdminApi.ChatRow) -> Unit
+        val onClick: (AdminApi.ChatRow) -> Unit,
+        val onClearChat: (String) -> Unit
     ) : RecyclerView.Adapter<ChatRowAdapter.VH>() {
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -280,6 +344,7 @@ class MainActivity : AppCompatActivity() {
             val last: TextView = v.findViewById(R.id.chatLast)
             val time: TextView = v.findViewById(R.id.chatTime)
             val badge: TextView = v.findViewById(R.id.chatUnread)
+            val btnClear: TextView = v.findViewById(R.id.btnChatClear)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -303,6 +368,8 @@ class MainActivity : AppCompatActivity() {
                 h.badge.text = c.unread.coerceAtMost(99).toString()
             } else h.badge.visibility = View.GONE
             h.itemView.setOnClickListener { onClick(c) }
+            /* 🗑 v6.0.4 — লিস্টেই এই ইউজারের পুরো চ্যাট খালি (শুধু অ্যাডমিন পারে) */
+            h.btnClear.setOnClickListener { onClearChat(c.name) }
         }
 
         private fun formatTs(ts: Long): String {
@@ -320,6 +387,7 @@ class MainActivity : AppCompatActivity() {
             val head: TextView = v.findViewById(R.id.reqHead)
             val sub: TextView = v.findViewById(R.id.reqSub)
             val status: TextView = v.findViewById(R.id.reqStatus)
+            val btnReply: TextView = v.findViewById(R.id.btnReqReply)
             val btnDone: TextView = v.findViewById(R.id.btnReqDone)
             val btnUndo: TextView = v.findViewById(R.id.btnReqUndo)
             val btnDel: TextView = v.findViewById(R.id.btnReqDel)
@@ -358,6 +426,11 @@ class MainActivity : AppCompatActivity() {
             h.btnDone.setOnClickListener { act(r.id, "done", r, h) }
             h.btnUndo.setOnClickListener { act(r.id, "pending", r, h) }
             h.btnDel.setOnClickListener { act(r.id, "delete", r, h) }
+            /* 💬 v6.0.3 — রিকোয়েস্টের পাশেই রিপ্লাই: চ্যাট খুলে যাবে, নাম আগেই জানা
+               (ইউজারের অ্যাপে সাথে সাথে নোটিফিকেশন চলে যাবে) */
+            h.btnReply.setOnClickListener {
+                startActivity(ChatActivity.intent(this@MainActivity, r.name))
+            }
         }
 
         private fun act(id: String, action: String, r: AdminApi.Req, h: VH) {
