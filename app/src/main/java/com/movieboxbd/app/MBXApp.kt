@@ -13,6 +13,8 @@ import java.util.Locale
 class MBXApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        /* 🔔 v6.0.3 — ইনস্ট্যান্ট-নোটিফিকেশন সার্ভিস (অ্যাডমিন রিপ্লাই + রিকোয়েস্ট-উত্তর) */
+        NotifyService.start(this)
         val def = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
