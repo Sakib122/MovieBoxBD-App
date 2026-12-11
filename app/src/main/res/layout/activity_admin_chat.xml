@@ -106,14 +106,29 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="◀ বাঁ দিকে টানলে বাতিল · ছেড়ে দিলেই পাঠাবে"
+            android:text="↕ উপরে টানলে লক হবে · ছেড়ে দিলেই পাঠাবে"
             android:textColor="@color/textSub"
             android:textSize="12sp" />
+
+        <!-- 🔒 v6.0.3 টেলিগ্রাম-স্টাইল: উপরে টেনে লক হলে ✓ পাঠাও ফুটে ওঠে -->
+        <TextView
+            android:id="@+id/recSend"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_send_btn"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="7dp"
+            android:text="✓ পাঠাও"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/recCancel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:padding="8dp"
             android:text="✕"
             android:textColor="@color/textSub"
