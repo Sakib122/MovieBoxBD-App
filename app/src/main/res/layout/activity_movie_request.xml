@@ -100,6 +100,19 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- 👤 v6.0.5 — নাম আগেই চ্যাটে দেওয়া থাকলে এখানে শো করা হয় (আর চাওয়া হয় না) -->
+                <TextView
+                    android:id="@+id/reqNameNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_search_bar"
+                    android:padding="10dp"
+                    android:textColor="@color/textMain"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
