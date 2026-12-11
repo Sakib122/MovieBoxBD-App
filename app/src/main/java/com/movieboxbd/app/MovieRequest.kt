@@ -32,13 +32,23 @@ object MovieRequest {
         val ts: Long
     )
 
-    /* ── শেষ যে নাম দিয়ে রিকোয়েস্ট করা হয়েছিল ── */
-    fun savedName(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("name", "").orEmpty()
+    /* ── নাম একবারই (v6.0.5): চ্যাটে নাম দিলে রিকোয়েস্টে আর চাওয়া হবে না ──
+       দুই ফ্লো এখন একই ভাণ্ডার শেয়ার করে (mbx_chat_prefs); পুরনো
+       mbx_requests-এর নামও ফলব্যাক হিসেবে কাজ চালায়। */
+    fun savedName(ctx: Context): String {
+        val own = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("name", "").orEmpty()
+        if (own.isNotBlank()) return own
+        return ctx.getSharedPreferences("mbx_chat_prefs", Context.MODE_PRIVATE)
+            .getString("name", "").orEmpty()
+    }
 
     fun saveName(ctx: Context, name: String) {
+        val n = name.take(40)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString("name", name.take(40)).apply()
+            .edit().putString("name", n).apply()
+        ctx.getSharedPreferences("mbx_chat_prefs", Context.MODE_PRIVATE)
+            .edit().putString("name", n).apply()
     }
 
     /* ── রিকোয়েস্ট জমা দেওয়া — ok=true হলে সার্ভারে চলে গেছে ── */
