@@ -8,7 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 🔌 AdminApi (v6.0) — অ্যাডমিন প্যানেলের নতুন API-গুলোর ক্লায়েন্ট:
+ * 🔌 AdminApi (v6.0.3) — অ্যাডমিন প্যানেলের নতুন API-গুলোর ক্লায়েন্ট:
  *
  *   GET  /admin/api/verify          → পাসওয়ার্ড/সেশন ঠিক আছে কি না
  *   GET  /admin/api/requests        → সব মুভি-রিকোয়েস্ট (অটো-ম্যাচ স্ক্যানসহ)
@@ -17,8 +17,12 @@ import java.net.URL
  *   GET  /admin/api/chat/messages   → ইনবক্স (টানলেই ইউজারের মেসেজ পড়া-মার্ক)
  *   POST /admin/api/chat/send       → উত্তর (টেক্সট + 📷 + 🎤)
  *   GET  /admin/api/unread-total    → সব চ্যাট মিলিয়ে আনরিড (ব্যাজ/নোটিফিকেশন)
+ *   GET  /admin/api/notify/poll     → 🔔 সার্ভিসের ইনস্ট্যান্ট-পোল (নতুন)
  *
  * সব কলে Cookie: mbx_admin=<token> যায় — ওয়েবসাইটের লগইনের সাথেই এক।
+ *
+ * 🛠 v6.0.3 ডুপ্লিকেট-ফিক্স: সার্ভার এখন প্রতিটা মেসেজে unique mid দেয় —
+ * ক্লায়েন্ট mid দেখে dedupe করে; after-ও পুরো প্রিসিশনের সেকেন্ড-ফ্লোট যায়।
  */
 object AdminApi {
 
@@ -33,8 +37,13 @@ object AdminApi {
     )
 
     data class Msg(
-        val from: String, val type: String, val text: String, val media: String, val ts: Long
+        val from: String, val type: String, val text: String, val media: String,
+        val ts: Long,       /* দেখানোর জন্য (ms) */
+        val sec: Double,    /* 🛠 after-ফিল্টারের পুরো প্রিসিশন */
+        val mid: String     /* 🛠 সার্ভারের unique আইডি */
     )
+
+    data class SendResult(val ok: Boolean, val tsMs: Long, val mid: String)
 
     private fun get(path: String, timeout: Int = 12000): Pair<Int, String?> {
         var c: HttpURLConnection? = null
@@ -134,10 +143,12 @@ object AdminApi {
         return out
     }
 
-    /* ── 💬 ইনবক্স — after-এর পরের মেসেজ; টানলেই ইউজারের মেসেজ পড়া-মার্ক হয় ── */
-    fun messages(name: String, after: Long): List<Msg> {
+    /* ── 💬 ইনবক্স — afterSec (সেকেন্ড-ফ্লোট)-এর পরের মেসেজ; টানলেই ইউজারের মেসেজ পড়া-মার্ক ── */
+    fun messages(name: String, afterSec: Double): List<Msg> {
+        val afterStr = if (afterSec <= 0.0) "0"
+        else java.math.BigDecimal(afterSec).stripTrailingZeros().toPlainString()
         val (code, body) = get(
-            "/admin/api/chat/messages?after=$after&name=" +
+            "/admin/api/chat/messages?after=$afterStr&name=" +
                 java.net.URLEncoder.encode(name, "UTF-8")
         )
         if (code !in 200..299) return emptyList()
@@ -146,11 +157,12 @@ object AdminApi {
             val arr = JSONObject(body ?: "").optJSONArray("msgs") ?: return emptyList()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
+                val sec = o.optDouble("ts", 0.0)
                 out.add(
                     Msg(
                         o.optString("f", "u"), o.optString("t", "text"),
                         o.optString("x"), o.optString("m"),
-                        (o.optDouble("ts", 0.0) * 1000).toLong()
+                        (sec * 1000).toLong(), sec, o.optString("mid", "")
                     )
                 )
             }
@@ -159,9 +171,9 @@ object AdminApi {
         return out
     }
 
-    /* ── 💬 উত্তর পাঠানো (টেক্সট / ছবি / ভয়েস — multipart) ── */
-    fun send(name: String, text: String, image: File? = null, voice: File? = null): Boolean {
-        if (text.isBlank() && image == null && voice == null) return false
+    /* ── 💬 উত্তর পাঠানো (টেক্সট / ছবি / ভয়েস — multipart) → SendResult(ok, tsMs, mid) ── */
+    fun send(name: String, text: String, image: File? = null, voice: File? = null): SendResult {
+        if (text.isBlank() && image == null && voice == null) return SendResult(false, 0, "")
         var c: HttpURLConnection? = null
         return try {
             val boundary = "----mbxadm" + System.currentTimeMillis()
@@ -194,9 +206,15 @@ object AdminApi {
             voice?.let { fileField("voice", it, "audio/mp4") }
             out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
             out.flush()
-            c.responseCode in 200..299
+            if (c.responseCode !in 200..299) return SendResult(false, 0, "")
+            val j = JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).readText())
+            SendResult(
+                j.optBoolean("ok", false),
+                (j.optDouble("ts", 0.0) * 1000).toLong(),
+                j.optString("mid", "")
+            )
         } catch (_: Exception) {
-            false
+            SendResult(false, 0, "")
         } finally {
             c?.disconnect()
         }
@@ -205,12 +223,55 @@ object AdminApi {
     fun markSeen(name: String): Boolean =
         postJson("/admin/api/chat/seen", JSONObject().put("name", name)) in 200..299
 
-    /* ── 🔔 সব চ্যাটের মিলিত আনরিড (নোটিফিকেশনের জন্য) ── */
+    /* ── 🔔 সব চ্যাটের মিলিত আনরিড (ব্যাজের জন্য) ── */
     fun unreadTotal(): Int {
         val (code, body) = get("/admin/api/unread-total")
         if (code !in 200..299) return 0
         return try { JSONObject(body ?: "").optInt("n", 0) } catch (_: Exception) { 0 }
     }
+
+    /* ══ 🔔 v6.0.3 — অ্যাডমিন-সার্ভিসের এক-পোল নোটিফিকেশন স্টেট ══ */
+    data class AdminNotify(
+        val ok: Boolean,
+        val unreadN: Int,
+        val newReqN: Int,
+        val newReqName: String,
+        val newReqMovie: String
+    )
+
+    fun notifyPoll(afterReqSec: Double): AdminNotify {
+        val afterStr = if (afterReqSec <= 0.0) "0"
+        else java.math.BigDecimal(afterReqSec).stripTrailingZeros().toPlainString()
+        val (code, body) = get("/admin/api/notify/poll?after_req=$afterStr")
+        if (code !in 200..299) return AdminNotify(false, 0, 0, "", "")
+        return try {
+            val j = JSONObject(body ?: "")
+            val nr = j.optJSONObject("new_req")
+            AdminNotify(
+                ok = j.optBoolean("ok", false),
+                unreadN = j.optInt("unread_n", 0),
+                newReqN = j.optInt("new_req_n", 0),
+                newReqName = nr?.optString("name") ?: "",
+                newReqMovie = nr?.optString("movie") ?: ""
+            )
+        } catch (_: Exception) {
+            AdminNotify(false, 0, 0, "", "")
+        }
+    }
+
+    /* ══ 🗑 v6.0.4 — শুধু-অ্যাডমিন মেসেজ-ডিলিট / চ্যাট-ক্লিন ══
+       ইউজারের কোনো ডিলিট-অনুমতি নেই — সার্ভারে তিনটা রুটই কুকি-গার্ডেড */
+    fun deleteMsg(name: String, mid: String): Boolean =
+        postJson(
+            "/admin/api/chat/msg/delete",
+            JSONObject().put("name", name.take(40)).put("mid", mid)
+        ) in 200..299
+
+    fun clearChat(name: String): Boolean =
+        postJson("/admin/api/chat/clear", JSONObject().put("name", name.take(40))) in 200..299
+
+    fun clearAllChats(): Boolean =
+        postJson("/admin/api/chats/clear-all", JSONObject()) in 200..299
 
     fun mediaUrl(mid: String): String = ACfg.base() + "/media/" + mid
 }
