@@ -129,10 +129,11 @@ class AdminNotifyService : android.app.Service() {
         return items.maxOfOrNull { it.ts / 1000.0 } ?: 0.0
     }
 
-    private fun hasNotifPermission(): Boolean =
-        Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-            == PackageManager.PERMISSION_GRANTED
+    private fun hasNotifPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
     private fun notifyNewMsg(n: Int) {
         try {
