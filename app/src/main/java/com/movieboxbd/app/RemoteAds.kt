@@ -20,6 +20,11 @@ import java.net.URL
  *   (১৮+ পুল খালি হলে সাধারণ লিংক চলে — উল্টো দিকটা কখনোই নয়)
  * • ♾ v5.1: আনলিমিটেড লিংক — প্যানেলে যতগুলো চাও ততগুলো (স্যানিটি-ক্যাপ ২০০), রোটেশনে চলে
  * • 🎬 v5.1: পোস্টার-ক্লিক অ্যাড — প্যানেল থেকে চালু/বন্ধ + ফ্রিকোয়েন্সি; ডিফল্ট বন্ধ
+ *   GET {ADMIN_API}/api/app/ads-config →
+ *   {"ok":true,"gate_enabled":true,"gate_seconds":10,"cooldown_seconds":120,
+ *    "normal_links":["…"],"adult_links":["…"],
+ *    "poster_ad_enabled":false,"poster_ad_every_n":5,
+ *    "open_mode":"inapp","ts":…}          ← 🛡 v6.2: "inapp"=মিনি-ব্রাউজার, "browser"=ডিফল্ট ব্রাউজার
  */
 object RemoteAds {
 
@@ -38,6 +43,12 @@ object RemoteAds {
     @Volatile private var posterAdEnabled = false
     @Volatile private var posterEveryN = Config.POSTER_AD_EVERY_N_DEFAULT
 
+    /* 🛡 (v6.2) অ্যাড-ওপেন মোড — মালিকের সুইচ:
+       "inapp"   = অ্যাপের ভেতরের মিনি-ব্রাউজারে (AdGuardActivity) অ্যাড চলবে (ডিফল্ট)
+       "browser" = ফোনের ডিফল্ট ব্রাউজারে সরাসরি খুলবে (v5.x-যুগের নিয়ম)
+       প্যানেলের ads-config-এ "open_mode" ফিল্ড আসে — বদলালে চলমান অ্যাপেও সাথে সাথে বসে */
+    @Volatile private var openMode = Config.AD_OPEN_MODE
+
     /* 🎲 নো-রিপিট র‍্যান্ডম — শেষ দেখানো লিংক পরপর দুইবার আসে না (মালিকের র‍্যান্ডম সিস্টেম) */
     private val lastServed = HashMap<String, String>()
     private val rnd = java.util.Random()
@@ -55,6 +66,8 @@ object RemoteAds {
                 .ifEmpty { Config.ADULT_DIRECT_LINKS }
             posterAdEnabled = p.getBoolean("poster_ad_enabled", false)
             posterEveryN = p.getInt("poster_every_n", Config.POSTER_AD_EVERY_N_DEFAULT).coerceIn(2, 50)
+            openMode = p.getString("open_mode", Config.AD_OPEN_MODE).orEmpty()
+                .ifBlank { Config.AD_OPEN_MODE }
         } catch (_: Exception) {
         }
     }
@@ -81,12 +94,16 @@ object RemoteAds {
                 val cSec = j.optInt("cooldown_seconds", Config.AD_COOLDOWN_SECONDS).coerceIn(30, 3600)
                 val pOn = j.optBoolean("poster_ad_enabled", false)   /* 🎬 v5.1 */
                 val pN = j.optInt("poster_ad_every_n", Config.POSTER_AD_EVERY_N_DEFAULT).coerceIn(2, 50)
+                /* 🛡 v6.2: মালিকের সুইচ — মিনি-ব্রাউজার না ডিফল্ট-ব্রাউজার; অপরিচিত মান এলে inapp */
+                val oMode = j.optString("open_mode", Config.AD_OPEN_MODE).trim()
+                    .let { if (it == "browser") "browser" else "inapp" }
                 ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putBoolean("gate_enabled", gOn)
                     .putInt("gate_seconds", gSec)
                     .putInt("cooldown_seconds", cSec)
                     .putBoolean("poster_ad_enabled", pOn)
                     .putInt("poster_every_n", pN)
+                    .putString("open_mode", oMode)
                     .putString("normal_links", join(nLinks))
                     .putString("adult_links", join(aLinks))
                     .apply()
@@ -96,6 +113,7 @@ object RemoteAds {
                 cooldownSeconds = cSec
                 posterAdEnabled = pOn
                 posterEveryN = pN
+                openMode = oMode
                 if (nLinks.isNotEmpty()) normalLinks = nLinks
                 if (aLinks.isNotEmpty()) adultLinks = aLinks
             } catch (_: Exception) {
@@ -111,6 +129,8 @@ object RemoteAds {
     fun cooldownSeconds(): Int = cooldownSeconds
     fun posterAdOn(): Boolean = posterAdEnabled   /* 🎬 v5.1 */
     fun posterEveryN(): Int = posterEveryN        /* 🎬 v5.1 */
+    /* 🛡 v6.2: true মানে মালিক প্যানেল থেকে "ডিফল্ট ব্রাউজারে অ্যাড" সুইচ অন করেছেন */
+    fun opensInBrowser(): Boolean = openMode == "browser"
 
     /* ── 🎲 র‍্যান্ডম ডিরেক্ট-লিংক — নরমাল আর ১৮+ পুল কখনো মেশে না ──
        নরমাল মুভি → শুধু normal_links; ১৮+ মুভি → শুধু adult_links।
@@ -125,6 +145,16 @@ object RemoteAds {
         val pick = sub[rnd.nextInt(sub.size)]
         lastServed[key] = pick
         return pick
+    }
+
+    /* 🛡 (v6.2) লোড-ফেইল রোটেশন — AdGuard-স্ক্রিনে একটা লিংক লোড হতে ব্যর্থ হলে
+       failed লিঙ্কটা বাদ দিয়ে ওই পুল থেকেই (নরমাল বা ১৮+ — কখনো মেশে না) অন্য একটা।
+       খালি রিটার্ন মানে পুলে আর কোনো বিকল্প লিঙ্ক নেই — ডাকার জায়গা থেকে গ্রেস-ফলব্যাক। */
+    fun nextDirectLink(adult: Boolean, failed: String?): String {
+        val pool = (if (adult) adultLinks else normalLinks).filter {
+            it.isNotBlank() && it != (failed ?: "").trim()
+        }
+        return if (pool.isEmpty()) "" else pool[rnd.nextInt(pool.size)]
     }
 
     /* ── স্যানিটাইজ: শুধু http(s) লিংক — ফাঁকা/ডুপ্লিকেট বাদ, সর্বোচ্চ ২০০টা (v5.1: আনলিমিটেড) ── */

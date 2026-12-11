@@ -40,6 +40,11 @@ import android.net.Uri
  *      শূন্যে নামলেই নিজে বন্ধ হয়ে কাজটা (প্লে/ডাউনলোড/পরের EP) সাথে সাথে হয়ে যায়।
  *      টং-সিগন্যাল (v5.7) আর দরকার নেই — কাউন্টডাউন চোখের সামনেই চলে।
  *      কুলডাউন, দুই সেক্টরের নিয়ম, আংশিক সেকেন্ড-জমা — সব আগের মতোই অক্ষত।
+ * ১০. 🆕 (v6.2) ⏱ ঘড়ি অ্যাড-লোডের পরেই + 🌐 ব্রাউজার-সুইচ:
+ *      • AdGuard-স্ক্রিনে কাউন্টডাউন অ্যাড-পেজ লোড শেষ হওয়ার পরই শুরু — লোডিং-সময় CPM-এ
+ *        গোনা হয় না (মালিকের নির্দেশ); লিংক লোড হতে ব্যর্থ হলে পুলের অন্য লিংকে অটো-রোটেশন।
+ *      • প্যানেলে নতুন সুইচ: অ্যাড অ্যাপের মিনি-ব্রাউজারে চালানো না ফোনের ডিফল্ট
+ *        ব্রাউজারে সরাসরি — মালিক যেকোনো মুহূর্তে বদলাতে পারেন (open_mode)।
  */
 object Ads {
 
@@ -176,14 +181,25 @@ object Ads {
         }
     }
 
-    /** 🛡 গেটের লিংক এখন ব্রাউজারে নয় — অ্যাপের ভেতরের AdGuard-স্ক্রিনে (v6.1):
-     *  কাউন্টডাউন শেষ হলে স্ক্রিন নিজেই বন্ধ হয়, কাজটা ফিরে এসেই হয়ে যায়। খুললে true */
+    /** 🛡 গেটের লিংক খোলা — 🆕 (v6.2) দুই মোড, মালিকের প্যানেল-সুইচ অনুযায়ী:
+     *  • open_mode = "inapp"  → অ্যাপের ভেতরের AdGuard-মিনি-ব্রাউজারে (কাউন্টডাউন চোখের সামনে,
+     *    অ্যাড লোড শেষ হলে ঘড়ি শুরু, শূন্যে নামলে স্ক্রিন নিজেই বন্ধ)
+     *  • open_mode = "browser" → ফোনের ডিফল্ট ব্রাউজারে সরাসরি (v5.x-যুগের নিয়ম —
+     *    ফিরে এলে onGateResume() অ্যাড-পেজে কাটানো সময় যাচাই করে)
+     *  দুই মোডেই রিয়েল-কোয়ালিটি গেট অক্ষত — খুললে true */
     fun openDirectLink(ctx: Context, adult: Boolean = false): Boolean {
         val url = RemoteAds.directLinkNow(adult)
         if (url.isBlank()) return false
         return try {
-            val i = Intent(ctx, AdGuardActivity::class.java)
-            i.putExtra("url", url)
+            val i = if (RemoteAds.opensInBrowser()) {
+                /* 🌐 মালিকের সুইচ "ব্রাউজারে অ্যাড" — ডিফল্ট-ব্রাউজার-যুগ ফিরে এলো */
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            } else {
+                /* 🛡 ডিফল্ট: অ্যাপের ভেতরের মিনি-ব্রাউজার */
+                Intent(ctx, AdGuardActivity::class.java)
+                    .putExtra("url", url)
+                    .putExtra("adult", adult)
+            }
             if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(i)
             true
