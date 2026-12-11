@@ -230,13 +230,16 @@ object AdminApi {
         return try { JSONObject(body ?: "").optInt("n", 0) } catch (_: Exception) { 0 }
     }
 
-    /* ══ 🔔 v6.0.3 — অ্যাডমিন-সার্ভিসের এক-পোল নোটিফিকেশন স্টেট ══ */
+    /* ══ 🔔 v6.0.3 — অ্যাডমিন-সার্ভিসের এক-পোল নোটিফিকেশন স্টেট ══
+       🛠 v6.0.5 — newReqTs: নতুন রিকোয়েস্টের ts (সেকেন্ড) — এই পোল-রেসপন্সটাই
+       ওয়াটারমার্ক, আলাদা requests()-কল ছাড়াই একবার নোটিফাই → একবারই কনজিউম */
     data class AdminNotify(
         val ok: Boolean,
         val unreadN: Int,
         val newReqN: Int,
         val newReqName: String,
-        val newReqMovie: String
+        val newReqMovie: String,
+        val newReqTs: Double = 0.0
     )
 
     fun notifyPoll(afterReqSec: Double): AdminNotify {
@@ -252,7 +255,8 @@ object AdminApi {
                 unreadN = j.optInt("unread_n", 0),
                 newReqN = j.optInt("new_req_n", 0),
                 newReqName = nr?.optString("name") ?: "",
-                newReqMovie = nr?.optString("movie") ?: ""
+                newReqMovie = nr?.optString("movie") ?: "",
+                newReqTs = nr?.optDouble("ts", 0.0) ?: 0.0
             )
         } catch (_: Exception) {
             AdminNotify(false, 0, 0, "", "")
@@ -269,6 +273,10 @@ object AdminApi {
 
     fun clearChat(name: String): Boolean =
         postJson("/admin/api/chat/clear", JSONObject().put("name", name.take(40))) in 200..299
+
+    /* 🗑 v6.0.5 — ইউজারকে চ্যাট-তালিকা থেকেই মুছে ফেলা (মেসেজসহ পুরো এন্ট্রি) */
+    fun deleteChat(name: String): Boolean =
+        postJson("/admin/api/chat/delete", JSONObject().put("name", name.take(40))) in 200..299
 
     fun clearAllChats(): Boolean =
         postJson("/admin/api/chats/clear-all", JSONObject()) in 200..299
