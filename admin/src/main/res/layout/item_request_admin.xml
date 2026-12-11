@@ -57,6 +57,20 @@
             android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
+            <!-- 💬 v6.0.3 — সরাসরি চ্যাট খোলা (নাম আগেই জানা) -->
+            <TextView
+                android:id="@+id/btnReqReply"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_req_status_pending"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="7dp"
+                android:text="💬 রিপ্লাই"
+                android:textColor="#8F7BFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
             <TextView
                 android:id="@+id/btnReqDone"
                 android:layout_width="wrap_content"
