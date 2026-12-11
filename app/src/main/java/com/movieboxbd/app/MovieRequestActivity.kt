@@ -31,6 +31,7 @@ class MovieRequestActivity : AppCompatActivity() {
     private lateinit var inpYear: EditText
     private lateinit var spinner: ProgressBar
     private lateinit var myReqHead: TextView
+    private lateinit var reqNameNote: TextView
     private lateinit var reqList: RecyclerView
     private lateinit var adapter: MyReqAdapter
     private val mine = ArrayList<MovieRequest.Req>()
@@ -48,6 +49,7 @@ class MovieRequestActivity : AppCompatActivity() {
         inpYear = findViewById(R.id.inpYear)
         spinner = findViewById(R.id.reqSpinner)
         myReqHead = findViewById(R.id.myReqHead)
+        reqNameNote = findViewById(R.id.reqNameNote)
         reqList = findViewById(R.id.reqList)
 
         findViewById<ImageButton?>(R.id.btnReqBack)?.let { it.setOnClickListener { finish() } }
@@ -60,6 +62,9 @@ class MovieRequestActivity : AppCompatActivity() {
         if (prev.isNotBlank()) {
             inpName.setText(prev)
             loadMine(prev)
+            /* 👤 v6.0.5 — নাম একবারই: চ্যাট/আগের রিকোয়েস্টের নাম ধাপ ২-এ শো করে সরাসরি ঢোকানো */
+            reqNameNote.text = "👤 নাম: $prev — চ্যাট/আগের রিকোয়েস্ট থেকে (বদলাতে ধাপ ১-এ যান)"
+            reqNameNote.visibility = View.VISIBLE
         }
 
         findViewById<View>(R.id.btnNext1).setOnClickListener {
