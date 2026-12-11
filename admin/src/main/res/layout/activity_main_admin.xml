@@ -88,6 +88,18 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
+                <!-- 🗑 v6.0.4 — সব ইউজারের সব চ্যাট একসাথে টোটালি ক্লিন (শুধু অ্যাডমিন পারে) -->
+                <ImageButton
+                    android:id="@+id/btnClearAllChats"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="clear all chats"
+                    android:padding="9dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_close" />
+
                 <!-- 🔄 চ্যাট-লিস্টের কোণায় রিলোড -->
                 <ImageButton
                     android:id="@+id/btnReloadChats"
