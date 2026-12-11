@@ -179,10 +179,20 @@
             android:gravity="center"
             android:orientation="vertical">
 
+            <!-- 🛠 (v6.1) emoji বাদ — রিয়েল ভেক্টর-আইকন, বাছাই হলে নীলচে রঙ -->
+            <ImageView
+                android:id="@+id/tabDashIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="dashboard"
+                android:src="@drawable/ic_tab_dash" />
+
             <TextView
+                android:id="@+id/tabDashTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="📊 ড্যাশবোর্ড"
+                android:text="ড্যাশবোর্ড"
+                android:textColor="#8B94B8"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -207,12 +217,29 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="💬 চ্যাট"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/tabChatsIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="chat"
+                        android:src="@drawable/ic_tab_chat" />
+
+                    <TextView
+                        android:id="@+id/tabChatsTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="চ্যাট"
+                        android:textColor="#8B94B8"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/unreadBadge"
@@ -250,12 +277,29 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🎬 রিকোয়েস্ট"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/tabReqsIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="request"
+                        android:src="@drawable/ic_tab_req" />
+
+                    <TextView
+                        android:id="@+id/tabReqsTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="রিকোয়েস্ট"
+                        android:textColor="#8B94B8"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/reqBadge"
