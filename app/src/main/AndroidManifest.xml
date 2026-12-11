@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 🎤 (v6.0) Admin Chat-এ ভয়েস-মেসেজ রেকর্ড করার জন্য (রানটাইমেই অনুমতি চাওয়া হয়) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 🔔 (v6.0.3) ইনস্ট্যান্ট-নোটিফিকেশন সার্ভিস — অ্যাডমিন রিপ্লাই / রিকোয়েস্ট-উত্তর
+         সাথে সাথে পপআপ হয় (অ্যাপ বন্ধ থাকলেও; ফোন রিস্টার্ট হলেও সার্ভিস ফিরে আসে) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 🛠 v2.6.1 বড় ফিক্স: Android 11+ (API 30+) এ নতুন "Package Visibility" রুল —
          এই <queries> ছাড়া অ্যাপটা MX Player / VLC ইনস্টল থাকলেও দেখতেই পায় না,
@@ -79,6 +84,20 @@
         <receiver
             android:name=".GateSignalReceiver"
             android:exported="false" />
+
+        <!-- 🔔 (v6.0.3) NotifyService — ব্যাকগ্রাউন্ড ইনস্ট্যান্ট-নোটিফিকেশন -->
+        <service
+            android:name=".NotifyService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".NotifyService$Boot"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
