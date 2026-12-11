@@ -61,21 +61,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
-    /* ══════════ 🗑 v6.0.4 শুধু-অ্যাডমিন চ্যাট-ক্লিন ══════════ */
+    /* ══════════ 🗑 v6.0.5 শুধু-অ্যাডমিন চ্যাট-ম্যানেজমেন্ট ══════════ */
 
-    /** চ্যাট-লিস্টের রো 🗑 — ওই ইউজারের পুরো চ্যাট খালি */
-    private fun confirmClearChat(name: String) {
+    /** চ্যাট-লিস্টের রো 🗑 — ইউজারকে তালিকা থেকেই মুছে ফেলা (মেসেজসহ পুরো এন্ট্রি) */
+    private fun confirmDeleteChat(name: String) {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("🗑 $name-এর পুরো চ্যাট খালি করবে?")
-            .setMessage("সব মেসেজ (ইউজারের + তোমার উত্তর) মুছে যাবে — ফেরানো যাবে না।")
-            .setPositiveButton("হ্যাঁ, খালি করো") { _, _ ->
+            .setTitle("🗑 $name-কে তালিকা থেকে মুছে ফেলবে?")
+            .setMessage("$name-এর সব মেসেজ (ইউজারের + তোমার উত্তর) মুছে যাবে এবং " +
+                "সে চ্যাট-তালিকা থেকেও সরে যাবে — ফেরানো যাবে না।")
+            .setPositiveButton("হ্যাঁ, মুছে দাও") { _, _ ->
                 Thread {
-                    val ok = AdminApi.clearChat(name)
+                    val ok = AdminApi.deleteChat(name)
                     runOnUiThread {
                         if (ok) {
-                            toast("$name-এর চ্যাট খালি হয়ে গেছে 🧹")
+                            toast("$name তালিকা থেকে মুছে হয়ে গেছে 🗑")
                             refreshChats()
-                        } else toast("খালি করা যায়নি — আবার চেষ্টা করো")
+                        } else toast("মুছে ফেলা যায়নি — আবার চেষ্টা করো")
                     }
                 }.start()
             }
@@ -145,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         chatAdapter = ChatRowAdapter(
             chats,
             { row -> startActivity(ChatActivity.intent(this, row.name)) },
-            { name -> confirmClearChat(name) }
+            { name -> confirmDeleteChat(name) }
         )
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = chatAdapter
