@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -17,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -31,12 +33,12 @@ import androidx.media3.ui.PlayerView
 import kotlin.math.abs
 
 /**
- * 🪟 ভাসমান পপআপ-প্লেয়ার (রেফারেন্স-অ্যাপের মতো — v3.3):
+ * 🪟 ভাসমান পপআপ-প্লেয়ার (রেফারেন্স-অ্যাপের মতো — v3.3) + 🪟 মিনি-বার (v6.1):
  *  — মিনি-প্লেয়ারের ⧉ বাটনে (বা ভিডিওতে নিচে টানলে) ভিডিও ছোট ভাসমান উইন্ডো হয়ে যায়
- *  — স্ক্রিনের যেকোনো জায়গায় আঙুল দিয়ে টেনে সরানো যায়
- *  — হোম / সার্চ / ১৮+ — অ্যাপের যে পেজে ইউজার যাবে, পপআপ সেখানেই ভেসে থাকবে
- *  — ⛶ দিলে ফুলস্ক্রিন প্লেয়ার, ✕ দিলে বন্ধ, ⚙ দিলে সেটিংস (স্পিড + অডিও ট্র্যাক)
- *  — ⏪10 ▶/⏸ ⏩10 — পপআপের ভেতরেই কন্ট্রোল; ভিডিওতে ট্যাপ করলে কন্ট্রোল দেখা/লুকানো
+ *  — 🆕 (v6.1) ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক দিলে স্ক্রিনের নিচে **মিনি-বার** — ভিডিও
+ *    চলতেই থাকে (রি-বাফার নেই); বারে ⏸/▶ ✕ + লাল প্রগ্রেস, ট্যাপ করলে ফুলস্ক্রিনে ফেরা
+ *  — স্ক্রিনের যেকোনো জায়গায় আঙুল দিয়ে টেনে সরানো যায় (পপআপ)
+ *  — হোম / সার্চ / ১৮+ — অ্যাপের যে পেজে ইউজার যাবে, পপআপ/মিনি-বার সেখানেই ভেসে থাকবে
  *  — একই ExoPlayer ইনস্ট্যান্স চলতে থাকে, তাই ভাসালেও রি-বাফার হয় না
  */
 object FloatPlayer {
@@ -48,6 +50,10 @@ object FloatPlayer {
     private var audioPick = -1
     private var speedNow = 1f
 
+    /* 🆕 (v6.1) দুই লুক — false = ভাসমান পপআপ (টেনে সরানো যায়),
+       true = স্ক্রিনের নিচের পুরো-প্রস্থ মিনি-বার */
+    private var barMode = false
+
     private var host: Activity? = null
     private var wm: WindowManager? = null
     private var view: FrameLayout? = null
@@ -55,6 +61,7 @@ object FloatPlayer {
     private var fBtnPlay: ImageButton? = null
     private var fTopRow: LinearLayout? = null
     private var fBottomRow: LinearLayout? = null
+    private var fProgress: ProgressBar? = null   /* 🪟 (v6.1) মিনি-বারের লাল প্রগ্রেস-লাইন */
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -83,6 +90,14 @@ object FloatPlayer {
             fBtnPlay?.setImageResource(
                 if (player?.isPlaying == true) R.drawable.ic_pause else R.drawable.ic_play
             )
+            /* 🪟 (v6.1) মিনি-বারের লাল প্রগ্রেস-লাইন */
+            fProgress?.let { pb ->
+                val p = player
+                val dur = p?.duration ?: 0L
+                pb.progress =
+                    if (p != null && dur > 0) ((p.currentPosition.coerceAtLeast(0L) * 1000) / dur).toInt().coerceIn(0, 1000)
+                    else 0
+            }
             ui.postDelayed(this, 500)
         }
     }
@@ -96,6 +111,7 @@ object FloatPlayer {
         audioPick = -1
         speedNow = 1f
         player = src
+        barMode = false
         src.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) ui.post { close() }
@@ -103,6 +119,33 @@ object FloatPlayer {
 
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(act.applicationContext, "পপআপ-প্লেয়ারে সমস্যা — বন্ধ করা হলো", Toast.LENGTH_SHORT).show()
+                ui.post { close() }
+            }
+        })
+        attach(act)
+        ui.removeCallbacks(tick)
+        ui.post(tick)
+    }
+
+    /* 🪟 (v6.1) ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক — চলমান ExoPlayer-ই স্ক্রিনের নিচের
+       মিনি-বারে চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু); বারে ট্যাপ = ফুলস্ক্রিনে ফেরা,
+       ⏸/▶ দিয়ে থামানো-চালানো, ✕ দিয়ে বন্ধ, লাল লাইনে কতটা হয়েছে দেখা যায় */
+    fun barFromPlayer(act: Activity, src: ExoPlayer, u: String, n: String, t: String) {
+        stopIfActive()
+        url = u
+        name = n
+        movieTitle = t
+        audioPick = -1
+        speedNow = 1f
+        player = src
+        barMode = true
+        src.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) ui.post { close() }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(act.applicationContext, "মিনি-বারে সমস্যা — বন্ধ করা হলো", Toast.LENGTH_SHORT).show()
                 ui.post { close() }
             }
         })
@@ -190,6 +233,7 @@ object FloatPlayer {
         fBtnPlay = null
         fTopRow = null
         fBottomRow = null
+        fProgress = null
     }
 
     /* ── উইন্ডো অ্যাটাচ — অ্যাক্টিভিটির নিজের উইন্ডোতে সাব-প্যানেল হিসেবে বসে
@@ -200,22 +244,30 @@ object FloatPlayer {
         val v = buildView(act)
         val d = act.resources.displayMetrics.density
         val l = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (barMode) WindowManager.LayoutParams.MATCH_PARENT
+            else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
-        l.gravity = Gravity.TOP or Gravity.START
         l.token = act.window.decorView.windowToken
-        if (lp == null) {
-            val dm = act.resources.displayMetrics
-            val w = (320 * d).toInt()
-            l.x = (dm.widthPixels - w - 12 * d).toInt()
-            l.y = (64 * d).toInt()
+        if (barMode) {
+            /* 🪟 মিনি-বার — স্ক্রিনের একদম নিচেই পুরো প্রস্থজুড়ে */
+            l.gravity = Gravity.BOTTOM or Gravity.START
+            l.x = 0
+            l.y = 0
         } else {
-            l.x = lp!!.x
-            l.y = lp!!.y
+            l.gravity = Gravity.TOP or Gravity.START
+            if (lp == null) {
+                val dm = act.resources.displayMetrics
+                val w = (320 * d).toInt()
+                l.x = (dm.widthPixels - w - 12 * d).toInt()
+                l.y = (64 * d).toInt()
+            } else {
+                l.x = lp!!.x
+                l.y = lp!!.y
+            }
         }
         lp = l
         host = act
@@ -230,8 +282,92 @@ object FloatPlayer {
         }
     }
 
+    /* ── দুই লুক: পপআপ (টেনে সরানো যায়) বা নিচের মিনি-বার (v6.1) ── */
+    private fun buildView(act: Activity): FrameLayout =
+        if (barMode) buildBarView(act) else buildPopupView(act)
+
+    /* ── 🪟 (v6.1) মিনি-বার: নিচে পুরো প্রস্থজুড়ে — [ভিডিও] নাম "ট্যাপ করে বড় করো" ⏸/▶ ✕ + লাল প্রগ্রেস ── */
+    private fun buildBarView(act: Activity): FrameLayout {
+        val d = act.resources.displayMetrics.density
+        val H = (78 * d).toInt()
+
+        val root = FrameLayout(act)
+        val bg = GradientDrawable().apply {
+            setColor(0xF20C1420.toInt())
+            cornerRadii(floatArrayOf(16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f, 0f, 0f))
+        }
+        root.background = bg
+        root.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, H, 16 * d)
+        }
+        root.clipToOutline = true
+
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8 * d.toInt(), 8 * d.toInt(), 10 * d.toInt(), 10 * d.toInt())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, H
+            )
+        }
+
+        /* ছোট ভিডিও-ভিউ — একই প্লেয়ার, তাই ফ্রেম চলতেই থাকে */
+        val pv = PlayerView(act)
+        pv.layoutParams = LinearLayout.LayoutParams((104 * d).toInt(), (58 * d).toInt())
+        pv.useController = false
+        pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+        pv.player = player
+        row.addView(pv)
+
+        /* নাম + ইঙ্গিত */
+        val mid = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10 * d.toInt(), 0, 8 * d.toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        val t = TextView(act)
+        t.text = if (movieTitle.isNotBlank()) movieTitle else name
+        t.setTextColor(0xFFFFFFFF.toInt())
+        t.textSize = 13f
+        t.setTypeface(t.typeface, Typeface.BOLD)
+        t.maxLines = 2
+        t.ellipsize = TextUtils.TruncateAt.END
+        mid.addView(t)
+        val sub = TextView(act)
+        sub.text = "ট্যাপ করে বড় করো"
+        sub.setTextColor(0xFF8A94A6.toInt())
+        sub.textSize = 10.5f
+        mid.addView(sub)
+        row.addView(mid)
+
+        val play = circleBtn(act, R.drawable.ic_pause, 38) { togglePlay() }
+        fBtnPlay = play
+        row.addView(play)
+        row.addView(circleBtn(act, R.drawable.ic_close, 32) { close() })
+        root.addView(row)
+
+        /* বারে ট্যাপ = ফুলস্ক্রিনে ফেরা (বাটনগুলোর নিজের ক্লিক আগে কাজ করে) */
+        pv.setOnClickListener { expand(act) }
+        mid.setOnClickListener { expand(act) }
+
+        /* লাল প্রগ্রেস-লাইন (রেফারেন্স-অ্যাপের মতো) */
+        val pb = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal)
+        pb.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, (3 * d).toInt(), Gravity.BOTTOM
+        )
+        pb.max = 1000
+        pb.progressTintList = android.content.res.ColorStateList.valueOf(0xFFE53935.toInt())
+        pb.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x33FFFFFF.toInt())
+        fProgress = pb
+        root.addView(pb)
+        return root
+    }
+
     /* ── পপআপের লুক: গোল-কোণা কালো বাক্স + ⚙ ⛶ ✕ উপরে + ⏪10 ▶ ⏩10 নিচে ── */
-    private fun buildView(act: Activity): FrameLayout {
+    private fun buildPopupView(act: Activity): FrameLayout {
         val dm = act.resources.displayMetrics
         val d = dm.density
         val W = (320 * d).toInt()

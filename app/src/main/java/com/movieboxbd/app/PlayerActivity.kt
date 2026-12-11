@@ -132,6 +132,9 @@ class PlayerActivity : AppCompatActivity() {
     }
     /* 🎬 (v3.7) মিনি-প্লেয়ারের চলমান ExoPlayer গ্রহণ করা হলে true — সিমলেস, কোনো রিলোড নেই */
     private var adopted = false
+    /* 🪟 (v6.1) ব্যাক দিলে প্লেয়ার FloatPlayer-এর মিনি-বারে হস্তান্তর হলে এটা true —
+       তখন onPause/onDestroy আর প্লেয়ার ছুঁয়ে দেখবে না (ভিডিও চলতেই থাকবে) */
+    private var handedOff = false
 
     private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
     private val SPEED_LABELS = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
@@ -223,7 +226,7 @@ class PlayerActivity : AppCompatActivity() {
         btnMScale = findViewById(R.id.btnMScale)
         lockLayer = findViewById(R.id.lockLayer)
         findViewById<TextView>(R.id.pTitle).text = creditTitle()
-        findViewById<ImageButton>(R.id.btnPBack).setOnClickListener { finish() }
+        findViewById<ImageButton>(R.id.btnPBack).setOnClickListener { handOffToBar() }
         findViewById<View>(R.id.btnRetry).setOnClickListener { retry() }
         btnErrTg.setOnClickListener { openTelegramChannel() }
         findViewById<TextView>(R.id.btnHelp).setOnClickListener { openTelegramChannel() }
@@ -305,7 +308,8 @@ class PlayerActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    finish()
+                    /* 🪟 (v6.1) ব্যাক = মিনি-বার — ভিডিও চলতেই থাকে (রেফারেন্স-অ্যাপের মতো) */
+                    handOffToBar()
                 }
             }
         })
@@ -725,7 +729,24 @@ class PlayerActivity : AppCompatActivity() {
            onPause আগে চলে, DetailActivity-র onResume পরে — তাই মিনি ফিরে এসেই
            প্লেয়ার বুঝে যায় (আগে onDestroy-এ ফেরত দিতাম, অথচ onDestroy চলত
            onResume-এর পরে — মিনি কালো+পজড হয়ে যেত!)। প্লে চালু থাকে। */
-        if (isFinishing && adopted) handBackToMini()
+        if (isFinishing && adopted && !handedOff) handBackToMini()
+    }
+
+    /* 🪟 (v6.1) ফুলস্ক্রিন থেকে ব্যাক → হোম/ডিটেইলের নিচে মিনি-বার:
+       চলমান ExoPlayer-টাই FloatPlayer-এর বারে চলে যায় (রি-বাফার নেই, পজিশন হুবহু);
+       বারে ⏸/▶ ✕ আর প্রগ্রেস আছে, বারে ট্যাপ করলে ফুলস্ক্রিনে ফিরে আসে।
+       আগে ব্যাক দিলে ভিডিও বন্ধ হয়ে যেত — এখন চলতেই থাকে। */
+    private fun handOffToBar() {
+        val p = player
+        if (p == null) {
+            finish()
+            return
+        }
+        handedOff = true
+        FloatPlayer.barFromPlayer(this, p, url, title, movieName)
+        player = null
+        pv.player = null
+        finish()
     }
 
     private fun showAudioDialog() {
@@ -1026,9 +1047,9 @@ class PlayerActivity : AppCompatActivity() {
             val needMs = RemoteAds.watchSeconds() * 1000L
             if (epWatchMs <= 0L || epWatchMs >= needMs) epWatchMs = 0L
             epAwayTs = 0L
-            /* 💓 (v5.7) বাকি সেকেন্ড পূর্ণ হলে অ্যাপ থেকে টং করে সাউন্ড হবে — তখন ব্যাক করে
-               ফিরে এলেই পরের এপিসোড (প্লে/ডাউনলোড-গেটের সাথে একই নিয়ম) */
-            Ads.openEpisodeGateAd(this, needMs - epWatchMs)   /* 💰 র‍্যান্ডম ডিরেক্ট-লিংক (প্লে-গেটের মতোই) */
+            /* 💓 (v5.7 → 🛡 v6.1) অ্যাড এখন অ্যাপের ভেতরের AdGuard-স্ক্রিনে — কাউন্টডাউন
+               চোখের সামনেই, শূন্যে নামলেই ফিরে এসে পরের এপিসোড */
+            Ads.openEpisodeGateAd(this)   /* 💰 র‍্যান্ডম ডিরেক্ট-লিংক (প্লে-গেটের মতোই) */
             player?.pause()
             showEpGate()
         } else {
@@ -1039,12 +1060,11 @@ class PlayerActivity : AppCompatActivity() {
     /** 🛡 রিয়েল-কোয়ালিটি গেট (v5.0): অ্যাড-পেজে পুরো N সেকেন্ড থাকলে ফিরেই সুইচ —
         অ্যাপের ভেতরে কোনো কাউন্টডাউন চলে না (বসে থাকলে সময় এগোয় না) */
     private fun showEpGate() {
-        /* 💓 (v5.7) ওভারলেতেই নিয়মটা পরিষ্কার — সময় পূর্ণ হলে টং সাউন্ড, টং শুনলেই
-           ব্যাক করে ফিরে আসো */
+        /* 🛡 (v6.1) অ্যাড অ্যাপের ভেতরেই — কাউন্টডাউন শেষ হলে নিজে থেকেই সুইচ */
         epGateMsg.text = if (pendingEpAuto)
-            "এই এপিসোড শেষ — পরের এপিসোডের আগে অ্যাড দেখো। সময় পূর্ণ হলে অ্যাপ থেকে টং করে একটা শব্দ হবে, টং শুনলেই ব্যাক করে ফিরে এসো"
+            "এই এপিসোড শেষ — পরের এপিসোডের আগে ছোট্ট অ্যাড। অ্যাডটা অ্যাপের ভেতরেই চলবে, কাউন্টডাউন শেষ হলে নিজে থেকেই পরের এপিসোড চালু হবে"
         else
-            "পরের এপিসোডে যাওয়ার আগে অ্যাড দেখো। সময় পূর্ণ হলে অ্যাপ থেকে টং করে একটা শব্দ হবে, টং শুনলেই ব্যাক করে ফিরে এসো"
+            "পরের এপিসোডে যাওয়ার আগে ছোট্ট অ্যাড। অ্যাডটা অ্যাপের ভেতরেই চলবে, কাউন্টডাউন শেষ হলে নিজে থেকেই পরের এপিসোড চালু হবে"
         /* 🆕 (v5.2) ওভারলেতে এখন বাকি সেকেন্ডই দেখাবে — আগে কিছু দেখা জমা থাকলে ১০ না, বাকিটা */
         val remain = ((RemoteAds.watchSeconds() * 1000L - epWatchMs + 999) / 1000L).toInt().coerceAtLeast(1)
         epGateCount.text = remain.toString()
@@ -1078,12 +1098,10 @@ class PlayerActivity : AppCompatActivity() {
                     .setTitle("অ্যাড পুরো দেখা হয়নি")
                     .setMessage(
                         "আরও $remain সেকেন্ড বাকি ছিল — চিন্তা নেই, এতক্ষণের দেখা সেকেন্ডগুলো ধরে রাখা আছে।\n\n" +
-                            "আবার বিজ্ঞাপনে গিয়ে বাকি $remain সেকেন্ড পূর্ণ করে ফিরে আসুন — তখনই পরের এপিসোড চলবে।\n\n" +
-                            "এবার সময় পূর্ণ হলে অ্যাপ থেকে টং করে একটা শব্দ হবে — শব্দ শুনলেই ব্যাক করে ফিরে আসুন।"
+                            "\"বিজ্ঞাপন আবার খুলুন\" চাপলে অ্যাডটা অ্যাপের ভেতরেই খুলবে — বাকি $remain সেকেন্ড পূর্ণ হলেই পরের এপিসোড চালু হবে।"
                     )
                     .setPositiveButton("বিজ্ঞাপন আবার খুলুন") { _, _ ->
-                        /* 💓 (v5.7) বাকি সেকেন্ড অনুযায়ী টং-সিগন্যাল */
-                        Ads.openEpisodeGateAd(this, need - epWatchMs)
+                        Ads.openEpisodeGateAd(this)
                     }
                     .setNegativeButton("বাতিল") { _, _ ->
                         Ads.resetPlayGate(this)
@@ -1385,9 +1403,10 @@ class PlayerActivity : AppCompatActivity() {
                 DetailActivity.hfName = title
                 if (DetailActivity.alive()) DetailActivity.hfPlayer = p else p.release()
             }
-        } else {
+        } else if (!handedOff) {
             /* 🎬 মিনি-স্কোপড হ্যান্ডওফ (v3.5) — শুধু নিজের বানানো প্লেয়ারে;
-               গ্রহণ করা প্লেয়ারে লিখলে মিনি ভুল পজিশনে সিক/রিলোড করত */
+               গ্রহণ করা প্লেয়ারে লিখলে মিনি ভুল পজিশনে সিক/রিলোড করত;
+               🪟 (v6.1) মিনি-বারে হস্তান্তর হয়ে গেলে এই ব্লক আর চলবে না */
             DetailActivity.hfMovie = movieName
             DetailActivity.hfUrl = url
             DetailActivity.hfName = title

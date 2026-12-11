@@ -199,6 +199,10 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
+        /* 🕐 (v6.1) দেখা হিস্ট্রি — শেষ ৭ দিনে যা দেখা হয়েছে (রেফারেন্স-অ্যাপের মতো) */
+        findViewById<ImageButton>(R.id.btnHistory).setOnClickListener {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        }
         /* 🔞 হেডারের লাল 18+ ব্যাজ — একই গেট */
         findViewById<TextView>(R.id.btnAdult).setOnClickListener { openAdultGate() }
 

@@ -33,11 +33,13 @@ import android.net.Uri
  *   ৮. 🎬 পোস্টার-ক্লিক অ্যাড (v5.1) — প্যানেল থেকে চালু করলে প্রতি N-তম পোস্টার-ক্লিকে
  *      একটা লিংক; ডিফল্ট বন্ধ। গেটের কুলডাউন টাইমারের সাথে জড়ায় না — গেটের রিয়েল-ওয়াচ
  *      যাচাই আগের মতোই চলে, কেউ পোস্টার-অ্যাড দেখে গেট স্কিপ করতে পারে না।
- *   ৯. 🆕 (v5.7) 🔊 গেট-সিগন্যাল — অ্যাড-পেজে বাকি সেকেন্ড পূর্ণ হলেই অ্যাপ থেকে
- *      টং করে একটা সাউন্ড (সাথে একবার ভাইব্রেটও): "সময় শেষ, এখন ব্যাক করে ফিরে এসো"।
- *      প্লে • ডাউনলোড • ব্রাউজার • টেলিগ্রাম • এপিসোড-সুইচ — সব গেটে একই নিয়ম
- *      (GateSignal)। অ্যাপে ফিরে এলে বা গেট বাতিল হলে সিগন্যাল বাতিল; আবার অ্যাড খুললে
- *      বাকি সেকেন্ড অনুযায়ী নতুন করে শিডিউল।
+ *   ৯. 🆕 (v6.1) 🛡 AdGuard — সব গেটের অ্যাড এখন অ্যাপের ভেতরেই চলে (AdGuardActivity):
+ *      আগে ডিফল্ট ব্রাউজার খুলত + টং-সাউন্ডে ব্যাক করতে বলত (বিরক্তিকর) — এখন অ্যাপের
+ *      ভেতরে Ad-বার (Ad ব্যাজ + লোগো + MovieBoxBD.xyz + "Close in Ns" + ✕) দেখিয়ে
+ *      ওয়েবভিউতে অ্যাড চালানো হয়; সেকেন্ড শুধু অ্যাড-স্ক্রিন সামনে থাকার সময়েই এগোয়,
+ *      শূন্যে নামলেই নিজে বন্ধ হয়ে কাজটা (প্লে/ডাউনলোড/পরের EP) সাথে সাথে হয়ে যায়।
+ *      টং-সিগন্যাল (v5.7) আর দরকার নেই — কাউন্টডাউন চোখের সামনেই চলে।
+ *      কুলডাউন, দুই সেক্টরের নিয়ম, আংশিক সেকেন্ড-জমা — সব আগের মতোই অক্ষত।
  */
 object Ads {
 
@@ -174,15 +176,56 @@ object Ads {
         }
     }
 
-    /** সরাসরি র‍্যান্ডম Direct Link ব্রাউজারে খোলা — খুললে true */
+    /** 🛡 গেটের লিংক এখন ব্রাউজারে নয় — অ্যাপের ভেতরের AdGuard-স্ক্রিনে (v6.1):
+     *  কাউন্টডাউন শেষ হলে স্ক্রিন নিজেই বন্ধ হয়, কাজটা ফিরে এসেই হয়ে যায়। খুললে true */
     fun openDirectLink(ctx: Context, adult: Boolean = false): Boolean {
         val url = RemoteAds.directLinkNow(adult)
         if (url.isBlank()) return false
         return try {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val i = Intent(ctx, AdGuardActivity::class.java)
+            i.putExtra("url", url)
+            if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /* ── 🛡 AdGuard-স্ক্রিনের লাইফসাইকেল (v6.1) — রিয়েল-কোয়ালিটি গেট অক্ষত:
+       সময় শুধু অ্যাড-স্ক্রিন সামনে থাকার সময়ই গোনা হয়; ইউজার অ্যাপ লুকিয়ে বসলে
+       ঘড়ি থেমে থাকে — লুকানো সময় কোনোদিন জমা হয় না (ব্রাউজার-যুগের নিয়মই)। */
+
+    /** অ্যাড-স্ক্রিন সামনে এলে — ঘড়ির কাঁটা আবার চালু (away-অ্যাঙ্কর বসাও) */
+    fun adScreenResume(ctx: Context) {
+        try {
+            val p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            if (p.getBoolean(K_PEND, false) && p.getLong(K_AWAY, 0L) == 0L)
+                p.edit().putLong(K_AWAY, System.currentTimeMillis()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** অ্যাড-স্ক্রিন লুকালে (অ্যাপ ব্যাকগ্রাউন্ডে গেল/বন্ধ হলো) — এখন পর্যন্ত কাটা সময় জমা */
+    fun adScreenPause(ctx: Context) {
+        try {
+            val p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            val away = p.getLong(K_AWAY, 0L)
+            if (p.getBoolean(K_PEND, false) && away > 0)
+                p.edit()
+                    .putLong(K_WATCH, p.getLong(K_WATCH, 0L) + System.currentTimeMillis() - away)
+                    .putLong(K_AWAY, 0L).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** কাউন্টডাউন শূন্যে নামলে — গেট পূর্ণ হিসেবে লিখে দাও; ফিরে এসে onGateResume()
+     *  সাথে সাথে Done দেবে → প্লে/ডাউনলোড/পরের এপিসোড অটো-চালু */
+    fun adScreenComplete(ctx: Context) {
+        try {
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putLong(K_WATCH, RemoteAds.watchSeconds() * 1000L).putLong(K_AWAY, 0L).apply()
+        } catch (_: Exception) {
         }
     }
 
@@ -220,11 +263,9 @@ object Ads {
         return true
     }
 
-    /** গেট দেখানোর সময় র‍্যান্ডম ডিরেক্ট-লিংক খোলে (প্লে-গেটের মতোই)
-     *  💓 (v5.7) remainingMs দিলে বাকি সেকেন্ড পূর্ণ হলে টং সাউন্ড (PlayerActivity-র এপিসোড-গেট) */
-    fun openEpisodeGateAd(activity: Activity, remainingMs: Long = -1L) {
-        if (remainingMs > 0)
-            GateSignal.schedule(activity, remainingMs.coerceAtLeast(1000L) + GateSignal.EXTRA_MS)
+    /** গেট দেখানোর সময় র‍্যান্ডম ডিরেক্ট-লিংক — 🆕 (v6.1) ব্রাউজারে নয়, অ্যাপের
+     *  ভেতরের AdGuard-স্ক্রিনে; কাউন্টডাউন শেষ হলে ফিরে এসেই এপিসোড সুইচ */
+    fun openEpisodeGateAd(activity: Activity) {
         openDirectLink(activity, adultNow)
     }
 
@@ -236,15 +277,6 @@ object Ads {
             val p = activity.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             if (p.getInt(K_TYPE, ACT_PLAY) != ACT_PLAY)
                 p.edit().putLong(K_WATCH, 0L).putLong(K_AWAY, 0L).apply()
-        } catch (_: Exception) {
-        }
-        /* 💓 (v5.7) আবার খোলা গেটেও সিগন্যাল — বাকি সেকেন্ড পূর্ণ হলেই টং (EXTRA_MS-সহ):
-           ⬇ ডাউনলোড-সেক্টরে জমা শূন্য (তাই পুরো ১০), ▶ প্লে-গেটে জমা বাদ দিয়ে বাকিটুকু */
-        try {
-            val p = activity.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            val needMs = RemoteAds.watchSeconds() * 1000L
-            if (needMs > 0)
-                GateSignal.schedule(activity, (needMs - p.getLong(K_WATCH, 0L)).coerceAtLeast(1000L) + GateSignal.EXTRA_MS)
         } catch (_: Exception) {
         }
         openDirectLink(activity, adultNow)
@@ -288,20 +320,14 @@ object Ads {
         if (!gateRunning && !keepProgress) ed.putLong(K_WATCH, 0L).putLong(K_AWAY, 0L)
         ed.apply()
         if (!gateRunning) {
-            /* ব্রাউজার খুলতে না পারলে গেট বাতিল — ইউজার আটকে থাকবে না */
+            /* খুলতে না পারলে গেট বাতিল — ইউজার আটকে থাকবে না */
             if (!openDirectLink(activity, adultNow)) {
                 clearPending(activity)
                 if (!dlSector) resetPlayGate(activity)   /* ▶ প্লে-গেটের ফাঁকই শুধু বন্ধ */
                 return true
             }
-            /* 💓 (v5.7) অ্যাড-পেজে বাকি সেকেন্ড পূর্ণ হলে সাথে সাথেই টং করে সাউন্ড —
-               ইউজার ব্যাক করার আগেই সিগন্যাল পৌঁছায় (v5.5-এর ভাইব্রেশন ইউজারের
-               ব্যাক-প্রেসের পরে পড়ত — তাই মালিকের নির্দেশে এখন সাউন্ড)।
-               ▶ প্লে-গেটে আগের জমা সেকেন্ড বাদ দিয়ে বাকিটুকুর হিসাব;
-               ⬇ ডাউনলোড-সেক্টরে সবসময় পুরোটা। */
-            val seen = if (keepProgress) watchSoFar else 0L
-            if (needMs > 0)
-                GateSignal.schedule(activity, (needMs - seen).coerceAtLeast(1000L) + GateSignal.EXTRA_MS)
+            /* 🛡 (v6.1) অ্যাড এখন অ্যাপের ভেতরের AdGuard-স্ক্রিনে — কাউন্টডাউন চোখের
+               সামনেই চলে, শূন্যে নামলেই নিজে বন্ধ হয়ে কাজ হয়ে যায়; টং-সিগন্যাল বাদ */
         }
         return false
     }
