@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 🎤 অ্যাডমিন APK থেকেও ভয়েস উত্তর দেওয়ার জন্য -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 🔔 (v6.0.3) ইনস্ট্যান্ট-নোটিফিকেশন — ইউজারের নতুন মেসেজ/রিকোয়েস্ট সাথে সাথে পপআপ -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
@@ -36,6 +40,20 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 🔔 (v6.0.3) AdminNotifyService — ব্যাকগ্রাউন্ড ইনস্ট্যান্ট-নোটিফিকেশন -->
+        <service
+            android:name=".AdminNotifyService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".AdminNotifyService$Boot"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
