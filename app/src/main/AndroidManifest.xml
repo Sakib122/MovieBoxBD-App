@@ -35,7 +35,9 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="false"
+        <!-- 🛡 v6.2: অ্যাড-গেটের মিনি-ব্রাউজারে http:// অ্যাড-পেজ/ব্যানারও চলুক — অ্যাড-নেটওয়ার্ক
+             প্রায়ই http রিসোর্স টানে; cleartext-ব্লক থাকলে অ্যাড "ব্লকড" হয়ে ফাঁকা দেখায় -->
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.MovieBox">
 
         <activity
