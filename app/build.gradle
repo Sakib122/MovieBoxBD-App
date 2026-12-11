@@ -30,9 +30,11 @@ android {
            v5.6 (code 31): ভাইব্রেশন-টাইমিং ফিক্স + হ্যান্ডলার ও অ্যালার্ম দুই পথ
            v5.5 (code 30): 💓 অ্যাড-গেট ভাইব্রেশন + গেট-খোলার মেসেজ
            v5.4 (code 29): হোমে "এখন সবাই যা দেখছে" পিন-রো — প্যানেল-কন্ট্রোলড
-           🛡 v5.3 (code 28): ডাউনলোড-সেক্টর গেট + রিফ্রেশে ফ্রি-উইন্ডো রিসেট */
-        versionCode = (project.findProperty("appVersionCode") ?: "33").toString().toInteger()
-        versionName = (project.findProperty("appVersionName") ?: "6.0").toString()
+           🛡 v5.3 (code 28): ডাউনলোড-সেক্টর গেট + রিফ্রেশে ফ্রি-উইন্ডো রিসেট
+           🛡 v6.2 (code 34): AdGuard ফিক্স — GitHub-বিল্ড-এরর (মিসিং drawable) + ঘড়ি
+             অ্যাড-লোডের পরেই + অ্যাড-ব্লক-প্রুফ ওয়েবভিউ + প্যানেলে ব্রাউজার-সুইচ */
+        versionCode = (project.findProperty("appVersionCode") ?: "34").toString().toInteger()
+        versionName = (project.findProperty("appVersionName") ?: "6.2").toString()
     }
 
     /* 🔐 স্থায়ী সাইনিং — আগে প্রতি বিল্ডে এলোমেলো ডিবাগ-কি লাগত, তাই
