@@ -9,15 +9,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 💬 Admin Chat (v6.0) — Messenger-স্টাইল চ্যাটের API:
+ * 💬 Admin Chat (v6.0.3) — Messenger-স্টাইল চ্যাটের API:
  *
  *   POST {ADMIN_API}/api/chat/send      → মেসেজ পাঠানো (multipart: name, text, image, voice)
  *   GET  {ADMIN_API}/api/chat/messages  → মেসেজ-লিস্ট (?name=X&after=ts)
  *   POST {ADMIN_API}/api/chat/seen      → অ্যাডমিনের মেসেজ পড়া হলো
- *   GET  {ADMIN_API}/api/chat/unread    → অ্যাডমিনের আনরিড (ওয়ার্কার নোটিফিকেশনে ব্যবহার করে)
+ *   GET  {ADMIN_API}/api/chat/unread    → অ্যাডমিনের আনরিড
+ *   GET  {ADMIN_API}/api/notify/poll    → 🔔 সার্ভিসের ইনস্ট্যান্ট-নোটিফিকেশন পোল (নতুন)
  *
- * মেসেজ ফরম্যাট: {"f":"u|a","t":"text|img|voice","x":"লেখা","m":"media-id","ts":…}
- * ছবি/ভয়েস দেখতে: {ADMIN_API}/media/<m>
+ * 🛠 v6.0.3 ডুপ্লিকেট-ফিক্স:
+ *   • প্রতিটা মেসেজে সার্ভার unique mid দেয় — ক্লায়েন্ট এটা দেখে একই মেসেজ
+ *     দুইবার বসায় না (আগে after-এর সাব-সেকেন্ড অংশ হারিয়ে যাওয়ায় প্রতি পোলে
+ *     একই মেসেজ বারবার এসে লিস্ট ভরে যাচ্ছিল)
+ *   • after এখন পুরো প্রিসিশনের সেকেন্ড-ফ্লোট (sec) — ms-এ গুলিয়ে ফেলা হয় না
+ *   • send-উত্তরে ts+mid ফেরত দেয় — optimistic কপি এর সাথে মিলিয়ে ফেলা হয়
  */
 object AdminChat {
 
@@ -28,8 +33,12 @@ object AdminChat {
         val type: String,   // text | img | voice
         val text: String,
         val media: String,
-        val ts: Long
+        val ts: Long,       // দেখানোর জন্য (মিলিসেকেন্ড)
+        val sec: Double,    // 🛠 সার্ভারের after-ফিল্টারের জন্য পুরো প্রিসিশন
+        val mid: String     // 🛠 সার্ভারের unique আইডি (ডুপ্লিকেট-চেকের চাবি)
     )
+
+    data class SendResult(val ok: Boolean, val tsMs: Long, val mid: String)
 
     fun mediaUrl(mid: String): String =
         Config.ADMIN_API.trimEnd('/') + "/media/" + mid
@@ -47,18 +56,18 @@ object AdminChat {
     fun newVoiceFile(ctx: Context): File =
         File(ctx.cacheDir, "voice_" + System.currentTimeMillis() + ".m4a")
 
-    /* ── মেসেজ পাঠানো — টেক্সট / ছবি / ভয়েস যেকোনো একটা বা কয়েকটা ──
-       ব্যাকগ্রাউন্ড থ্রেড থেকে ডাকতে হবে। ফেরত: true = চলে গেছে */
+    /* ── মেসেজ পাঠানো — টেক্সট / ছবি / ভয়েস যেকোনো একটা ──
+       ব্যাকগ্রাউন্ড থ্রেড থেকে ডাকতে হবে। ফেরত: SendResult(ok, tsMs, mid) */
     fun send(
         ctx: Context,
         name: String,
         text: String,
         image: File? = null,
         voice: File? = null
-    ): Boolean {
+    ): SendResult {
         val api = Config.ADMIN_API.trimEnd('/')
-        if (api.isBlank() || name.isBlank()) return false
-        if (text.isBlank() && image == null && voice == null) return false
+        if (api.isBlank() || name.isBlank()) return SendResult(false, 0, "")
+        if (text.isBlank() && image == null && voice == null) return SendResult(false, 0, "")
         var c: HttpURLConnection? = null
         return try {
             val boundary = "----mbx" + System.currentTimeMillis()
@@ -93,9 +102,16 @@ object AdminChat {
             voice?.let { fileField("voice", it, "audio/mp4") }
             out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
             out.flush()
-            c.responseCode in 200..299
+            val good = c.responseCode in 200..299
+            if (!good) return SendResult(false, 0, "")
+            val j = JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).readText())
+            SendResult(
+                j.optBoolean("ok", false),
+                (j.optDouble("ts", 0.0) * 1000).toLong(),
+                j.optString("mid", "")
+            )
         } catch (_: Exception) {
-            false
+            SendResult(false, 0, "")
         } finally {
             c?.disconnect()
         }
@@ -108,13 +124,15 @@ object AdminChat {
         else -> "image/jpeg"
     }
 
-    /* ── মেসেজ টানা — after-এর পরের মেসেজগুলো (ব্যাকগ্রাউন্ড থ্রেড থেকে ডাকতে হবে) ── */
-    fun messages(name: String, after: Long): List<Msg> {
+    /* ── মেসেজ টানা — afterSec (সেকেন্ড, পুরো প্রিসিশন)-এর পরের মেসেজগুলো ── */
+    fun messages(name: String, afterSec: Double): List<Msg> {
         val api = Config.ADMIN_API.trimEnd('/')
         if (api.isBlank() || name.isBlank()) return emptyList()
         var c: HttpURLConnection? = null
         return try {
-            val url = "$api/api/chat/messages?after=$after&name=" +
+            val afterStr = if (afterSec <= 0.0) "0"
+            else java.math.BigDecimal(afterSec).stripTrailingZeros().toPlainString()
+            val url = "$api/api/chat/messages?after=$afterStr&name=" +
                 java.net.URLEncoder.encode(name.take(40), "UTF-8")
             c = URL(url).openConnection() as HttpURLConnection
             c.connectTimeout = 8000
@@ -126,13 +144,16 @@ object AdminChat {
             val out = ArrayList<Msg>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
+                val sec = o.optDouble("ts", 0.0)
                 out.add(
                     Msg(
                         from = o.optString("f", "u"),
                         type = o.optString("t", "text"),
                         text = o.optString("x", ""),
                         media = o.optString("m", ""),
-                        ts = (o.optDouble("ts", 0.0) * 1000).toLong()
+                        ts = (sec * 1000).toLong(),
+                        sec = sec,
+                        mid = o.optString("mid", "")
                     )
                 )
             }
@@ -183,6 +204,67 @@ object AdminChat {
             Unread(j.optInt("n", 0), (j.optDouble("last_ts", 0.0) * 1000).toLong())
         } catch (_: Exception) {
             Unread(0, 0)
+        } finally {
+            c?.disconnect()
+        }
+    }
+
+    /* ══ 🔔 v6.0.3 — সার্ভিসের এক-পোল নোটিফিকেশন স্টেট ══
+       এক কলেই: অ্যাডমিনের আনরিড মেসেজ + 'হয়ে-গেছে' রিকোয়েস্ট (NotifyService ব্যবহার করে) */
+    data class NotifyState(
+        val ok: Boolean,
+        val chatN: Int,
+        val chatLastSec: Double,
+        val chatLastType: String,
+        val chatLastText: String,
+        val done: List<DoneReq>
+    )
+
+    data class DoneReq(val id: String, val movie: String, val movieTitle: String,
+                       val pid: String, val doneSec: Double)
+
+    fun notifyPoll(name: String, afterChatSec: Double, afterReqSec: Double): NotifyState {
+        val api = Config.ADMIN_API.trimEnd('/')
+        if (api.isBlank() || name.isBlank())
+            return NotifyState(false, 0, 0.0, "", "", emptyList())
+        var c: HttpURLConnection? = null
+        return try {
+            val f = { d: Double ->
+                if (d <= 0.0) "0" else java.math.BigDecimal(d).stripTrailingZeros().toPlainString()
+            }
+            val url = "$api/api/notify/poll?name=" +
+                java.net.URLEncoder.encode(name.take(40), "UTF-8") +
+                "&after_chat=" + f(afterChatSec) + "&after_req=" + f(afterReqSec)
+            c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 8000
+            c.readTimeout = 8000
+            c.setRequestProperty("User-Agent", "MovieBoxBD/${BuildConfig.VERSION_NAME}")
+            if (c.responseCode !in 200..299)
+                return NotifyState(false, 0, 0.0, "", "", emptyList())
+            val j = JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).readText())
+            val done = ArrayList<DoneReq>()
+            val arr = j.optJSONArray("req_done")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                done.add(
+                    DoneReq(
+                        o.optString("id"), o.optString("movie"),
+                        o.optString("movie_title"), o.optString("pid"),
+                        o.optDouble("done_ts", 0.0)
+                    )
+                )
+            }
+            val last = j.optJSONObject("chat_last")
+            NotifyState(
+                ok = j.optBoolean("ok", false),
+                chatN = j.optInt("chat_n", 0),
+                chatLastSec = j.optDouble("chat_last_ts", 0.0),
+                chatLastType = last?.optString("t", "text") ?: "text",
+                chatLastText = last?.optString("x", "") ?: "",
+                done = done
+            )
+        } catch (_: Exception) {
+            NotifyState(false, 0, 0.0, "", "", emptyList())
         } finally {
             c?.disconnect()
         }
