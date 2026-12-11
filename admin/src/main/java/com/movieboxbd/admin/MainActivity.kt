@@ -227,14 +227,23 @@ class MainActivity : AppCompatActivity() {
         paneDash.visibility = if (i == 0) View.VISIBLE else View.GONE
         paneChats.visibility = if (i == 1) View.VISIBLE else View.GONE
         paneReqs.visibility = if (i == 2) View.VISIBLE else View.GONE
+        /* 🛠 (v6.1) ট্যাব-আইকনে রিয়েল ভেক্টর — বাছাই হলে আইকন+টাইটেল নীলচে, নাহলে ধূসর */
+        val on = 0xFF8F7BFF.toInt()
+        val off = 0xFF8B94B8.toInt()
+        findViewById<android.widget.ImageView>(R.id.tabDashIcon).setColorFilter(if (i == 0) on else off)
+        findViewById<android.widget.ImageView>(R.id.tabChatsIcon).setColorFilter(if (i == 1) on else off)
+        findViewById<android.widget.ImageView>(R.id.tabReqsIcon).setColorFilter(if (i == 2) on else off)
+        findViewById<TextView>(R.id.tabDashTitle).setTextColor(if (i == 0) on else off)
+        findViewById<TextView>(R.id.tabChatsTitle).setTextColor(if (i == 1) on else off)
+        findViewById<TextView>(R.id.tabReqsTitle).setTextColor(if (i == 2) on else off)
         findViewById<TextView>(R.id.tabDashTxt).setTextColor(
-            if (i == 0) 0xFF8F7BFF.toInt() else 0xFF8B94B8.toInt()
+            if (i == 0) on else off
         )
         findViewById<TextView>(R.id.tabChatsTxt).setTextColor(
-            if (i == 1) 0xFF8F7BFF.toInt() else 0xFF8B94B8.toInt()
+            if (i == 1) on else off
         )
         findViewById<TextView>(R.id.tabReqsTxt).setTextColor(
-            if (i == 2) 0xFF8F7BFF.toInt() else 0xFF8B94B8.toInt()
+            if (i == 2) on else off
         )
         if (i == 1) refreshChats()
         if (i == 2) refreshReqs()
