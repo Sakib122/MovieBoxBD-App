@@ -68,4 +68,14 @@
             android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- 🗑 v6.0.4 — লিস্টেই ওই ইউজারের পুরো চ্যাট খালি (শুধু অ্যাডমিন পারে) -->
+    <TextView
+        android:id="@+id/btnChatClear"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:padding="8dp"
+        android:text="🗑"
+        android:textSize="15sp" />
 </LinearLayout>
