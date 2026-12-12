@@ -46,6 +46,13 @@ class ChatActivity : AppCompatActivity() {
 
         fun intent(ctx: Context, chatName: String): Intent =
             Intent(ctx, ChatActivity::class.java).putExtra("name", chatName)
+
+        /* 🆕 ফিক্স-প্যাক: রিকোয়েস্ট থেকে খুললে মুভির নামও যায় — এখানকার সব উত্তর
+           "আপনার রিকোয়েস্ট মুভির আপডেট" হেডলাইনসহ ইউজারের চ্যাটে পৌঁছাবে */
+        fun intent(ctx: Context, chatName: String, reqMovie: String): Intent =
+            Intent(ctx, ChatActivity::class.java)
+                .putExtra("name", chatName)
+                .putExtra("reqMovie", reqMovie)
     }
 
     private lateinit var list: RecyclerView
@@ -61,6 +68,7 @@ class ChatActivity : AppCompatActivity() {
     private val seenKeys = HashSet<String>()   /* 🛠 dedupe: mid/লোকাল-কী */
     private lateinit var adapter: MsgAdapter
     private var name = ""
+    private var replyMovie = ""               /* 🆕 রিপ্লাই-মোড — খালি না হলে সব উত্তর হেডলাইনসহ যাবে */
     private var lastSec = 0.0                  /* 🛠 সেকেন্ড-ফ্লোট (পুরো প্রিসিশন) */
     private var localSeq = 0
 
@@ -99,6 +107,15 @@ class ChatActivity : AppCompatActivity() {
         name = intent?.getStringExtra("name").orEmpty()
         peerName = findViewById(R.id.inboxName)
         peerName.text = name
+
+        /* 🆕 রিকোয়েস্ট-রিপ্লাই মোড — ব্যানার ফুটে উঠবে */
+        replyMovie = intent?.getStringExtra("reqMovie").orEmpty()
+        if (replyMovie.isNotBlank()) {
+            findViewById<TextView>(R.id.inboxReplyBanner).apply {
+                visibility = View.VISIBLE
+                text = "🎬 রিপ্লাই মোড — \"$replyMovie\"-এর আপডেট-হেডলাইনে যাবে"
+            }
+        }
 
         list = findViewById(R.id.inboxList)
         input = findViewById(R.id.inboxInput)
@@ -238,7 +255,8 @@ class ChatActivity : AppCompatActivity() {
         list.scrollToPosition(msgs.size - 1)
         val myKey = key
         Thread {
-            val r = AdminApi.send(name, text)
+            /* 🆕 রিপ্লাই-মোড চালু থাকলে rh যাবে */
+            val r = AdminApi.send(name, text, rh = replyMovie)
             runOnUiThread {
                 if (r.ok) dropLocal(myKey)
                 else toast("পাঠানো যায়নি — আবার চেষ্টা করুন")
@@ -340,7 +358,7 @@ class ChatActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, "ভয়েস পাঠানো হচ্ছে…", Toast.LENGTH_SHORT).show()
-        sendVoiceFile(f)
+        sendVoiceFile(f, ((System.currentTimeMillis() - recStartMs) / 1000).toInt())
     }
 
     /** ✕ বাতিল — যে-কোনো সময়ে */
@@ -374,7 +392,7 @@ class ChatActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, "ভয়েস পাঠানো হচ্ছে…", Toast.LENGTH_SHORT).show()
-        sendVoiceFile(f)
+        sendVoiceFile(f, (dur / 1000).toInt())
     }
 
     private fun startRecorder(): Boolean {
@@ -411,9 +429,10 @@ class ChatActivity : AppCompatActivity() {
         return f
     }
 
-    private fun sendVoiceFile(f: File) {
+    /* 🆕 dur = ভয়েসের দৈর্ঘ্য (সেকেন্ড) — রেকর্ডার থেকে মাপা; rh = রিপ্লাই-হেডলাইন */
+    private fun sendVoiceFile(f: File, dur: Int) {
         Thread {
-            val r = AdminApi.send(name, "", voice = f)
+            val r = AdminApi.send(name, "", voice = f, dur = dur, rh = replyMovie)
             runOnUiThread { if (!r.ok) toast("ভয়েস পাঠানো যায়নি") }
             f.delete()
             if (r.ok) fetch()
@@ -516,8 +535,10 @@ class ChatActivity : AppCompatActivity() {
             val img: ImageView = v.findViewById(R.id.msgImg)
             val voiceRow: LinearLayout = v.findViewById(R.id.voiceRow)
             val voicePlay: TextView = v.findViewById(R.id.btnVoicePlay)
+            val voiceLabel: TextView = v.findViewById(R.id.voiceLabel)
             val text: TextView = v.findViewById(R.id.msgText)
             val time: TextView = v.findViewById(R.id.msgTime)
+            val rhead: TextView = v.findViewById(R.id.replyHead)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -553,8 +574,17 @@ class ChatActivity : AppCompatActivity() {
             if (m.type == "voice" && m.media.isNotBlank()) {
                 h.voiceRow.visibility = View.VISIBLE
                 h.voicePlay.text = if (playingMid == m.media) "⏸" else "▶"
+                /* 🆕 ভয়েসের দৈর্ঘ্য — "🎤 ভয়েস মেসেজ ⏱ 0:12" (পুরনো মেসেজে দৈর্ঘ্য নেই) */
+                h.voiceLabel.text = if (m.dur > 0)
+                    "🎤 ভয়েস মেসেজ ⏱ ${fmtDur(m.dur)}" else "🎤 ভয়েস মেসেজ"
                 h.voicePlay.setOnClickListener { playVoice(m.media) }
             } else h.voiceRow.visibility = View.GONE
+
+            /* 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন — মেসেজের উপরে ছোট সোনালি লাইন */
+            if (m.rh.isNotBlank()) {
+                h.rhead.visibility = View.VISIBLE
+                h.rhead.text = "🎬 আপনার রিকোয়েস্ট মুভির আপডেট — ${m.rh}"
+            } else h.rhead.visibility = View.GONE
 
             if (m.text.isNotBlank()) {
                 h.text.visibility = View.VISIBLE
@@ -566,12 +596,21 @@ class ChatActivity : AppCompatActivity() {
                 h.text.movementMethod = android.text.method.LinkMovementMethod.getInstance()
             } else h.text.visibility = View.GONE
 
+            /* 🆕 ফিক্স-প্যাক: ১২-ঘণ্টার টাইম (মালিকের নির্দেশ — বাংলাদেশ রীতি:
+               ১৫:৫৭ না দেখিয়ে 3:57 PM দেখাবে) */
             h.time.text = if (m.ts > 0)
-                java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US)
+                java.text.SimpleDateFormat("dd MMM h:mm a", java.util.Locale.US)
                     .format(java.util.Date(m.ts)) else ""
 
             /* 🗑 v6.0.4 — যে-কোনো মেসেজে (নিজের/ইউজারের) লং-প্রেস = ডিলিট-অপশন */
             h.itemView.setOnLongClickListener { confirmDeleteMsg(m); true }
+        }
+
+        /* 🆕 ভয়েস-দৈর্ঘ্য ফরম্যাট — 75 সেকেন্ড = "1:15" */
+        private fun fmtDur(s: Int): String {
+            val m = s / 60
+            val r = s % 60
+            return "$m:" + String.format("%02d", r)
         }
     }
 

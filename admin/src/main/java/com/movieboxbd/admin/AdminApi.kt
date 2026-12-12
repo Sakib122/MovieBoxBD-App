@@ -33,14 +33,17 @@ object AdminApi {
 
     data class ChatRow(
         val name: String, val lastType: String, val lastText: String,
-        val lastFrom: String, val unread: Int, val ts: Long
+        val lastFrom: String, val unread: Int, val ts: Long,
+        val lastDur: Int = 0   /* 🆕 শেষ মেসেজ ভয়েস হলে দৈর্ঘ্য (সেকেন্ড) — লিস্টে 🎤 0:12 */
     )
 
     data class Msg(
         val from: String, val type: String, val text: String, val media: String,
         val ts: Long,       /* দেখানোর জন্য (ms) */
         val sec: Double,    /* 🛠 after-ফিল্টারের পুরো প্রিসিশন */
-        val mid: String     /* 🛠 সার্ভারের unique আইডি */
+        val mid: String,    /* 🛠 সার্ভারের unique আইডি */
+        val dur: Int = 0,   /* 🆕 ভয়েসের দৈর্ঘ্য (সেকেন্ড) — বাবলে ⏱ 0:12 */
+        val rh: String = "" /* 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন (মুভির নাম) */
     )
 
     data class SendResult(val ok: Boolean, val tsMs: Long, val mid: String)
@@ -134,7 +137,8 @@ object AdminApi {
                     ChatRow(
                         o.optString("name"), last.optString("t", "text"),
                         last.optString("x"), last.optString("f", "u"),
-                        o.optInt("unread", 0), (o.optDouble("ts", 0.0) * 1000).toLong()
+                        o.optInt("unread", 0), (o.optDouble("ts", 0.0) * 1000).toLong(),
+                        last.optInt("d", 0)
                     )
                 )
             }
@@ -162,7 +166,8 @@ object AdminApi {
                     Msg(
                         o.optString("f", "u"), o.optString("t", "text"),
                         o.optString("x"), o.optString("m"),
-                        (sec * 1000).toLong(), sec, o.optString("mid", "")
+                        (sec * 1000).toLong(), sec, o.optString("mid", ""),
+                        o.optInt("d", 0), o.optString("rh", "")
                     )
                 )
             }
@@ -171,8 +176,12 @@ object AdminApi {
         return out
     }
 
-    /* ── 💬 উত্তর পাঠানো (টেক্সট / ছবি / ভয়েস — multipart) → SendResult(ok, tsMs, mid) ── */
-    fun send(name: String, text: String, image: File? = null, voice: File? = null): SendResult {
+    /* ── 💬 উত্তর পাঠানো (টেক্সট / ছবি / ভয়েস — multipart) → SendResult(ok, tsMs, mid)
+       🆕 dur = ভয়েসের দৈর্ঘ্য (সেকেন্ড) · rh = রিকোয়েস্ট-রিপ্লাই হেডলাইন (মুভির নাম) ── */
+    fun send(
+        name: String, text: String, image: File? = null, voice: File? = null,
+        dur: Int = 0, rh: String = ""
+    ): SendResult {
         if (text.isBlank() && image == null && voice == null) return SendResult(false, 0, "")
         var c: HttpURLConnection? = null
         return try {
@@ -202,6 +211,8 @@ object AdminApi {
             }
             field("name", name.take(40))
             if (text.isNotBlank()) field("text", text.take(2000))
+            if (dur > 0) field("dur", dur.toString())           /* 🆕 ভয়েস-দৈর্ঘ্য */
+            if (rh.isNotBlank()) field("rh", rh.take(120))      /* 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন */
             image?.let { fileField("image", it, "image/jpeg") }
             voice?.let { fileField("voice", it, "audio/mp4") }
             out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))

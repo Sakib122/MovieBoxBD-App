@@ -57,6 +57,20 @@
             android:src="@drawable/ic_rotate" />
     </LinearLayout>
 
+    <!-- 🆕 রিকোয়েস্ট-রিপ্লাই মোড — রিকোয়েস্ট থেকে খুললে উপরে ব্যানার:
+         এখানে পাঠানো সব মেসেজ "আপনার রিকোয়েস্ট মুভির আপডেট" হেডলাইনসহ যাবে -->
+    <TextView
+        android:id="@+id/inboxReplyBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#0E2B35"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="7dp"
+        android:textColor="#39D9E5"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/inboxList"
         android:layout_width="match_parent"

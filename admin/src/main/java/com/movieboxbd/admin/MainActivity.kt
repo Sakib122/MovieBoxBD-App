@@ -369,7 +369,8 @@ class MainActivity : AppCompatActivity() {
             h.name.text = c.name
             h.last.text = when (c.lastType) {
                 "img" -> "📷 ছবি"
-                "voice" -> "🎤 ভয়েস"
+                /* 🆕 ভয়েসে দৈর্ঘ্যও — 🎤 0:12 */
+                "voice" -> if (c.lastDur > 0) "🎤 " + fmtDur(c.lastDur) else "🎤 ভয়েস"
                 else -> (if (c.lastFrom == "a") "আপনি: " else "") + c.lastText
             }
             h.time.text = formatTs(c.ts)
@@ -382,10 +383,18 @@ class MainActivity : AppCompatActivity() {
             h.btnClear.setOnClickListener { onClearChat(c.name) }
         }
 
+        /* 🆕 ফিক্স-প্যাক: ১২-ঘণ্টার টাইম (বাংলাদেশ রীতি — 15:57-এর বদলে 3:57 PM) */
         private fun formatTs(ts: Long): String {
             if (ts <= 0) return ""
-            return java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US)
+            return java.text.SimpleDateFormat("dd MMM h:mm a", java.util.Locale.US)
                 .format(java.util.Date(ts))
+        }
+
+        /* 🆕 ভয়েস-দৈর্ঘ্য ফরম্যাট — 75 সেকেন্ড = "1:15" */
+        private fun fmtDur(s: Int): String {
+            val m = s / 60
+            val r = s % 60
+            return "$m:" + String.format("%02d", r)
         }
     }
 
@@ -417,7 +426,7 @@ class MainActivity : AppCompatActivity() {
                 if (r.year.isNotBlank()) "সাল: " + r.year else "",
                 if (r.status == "done" && r.movieTitle.isNotBlank() && r.movieTitle != r.movie)
                     "অনুরোধ: " + r.movie else "",
-                if (r.ts > 0) java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US)
+                if (r.ts > 0) java.text.SimpleDateFormat("dd MMM h:mm a", java.util.Locale.US)
                     .format(java.util.Date(r.ts)) else ""
             ).filter { it.isNotBlank() }.joinToString(" · ")
             if (r.status == "done") {
@@ -437,9 +446,12 @@ class MainActivity : AppCompatActivity() {
             h.btnUndo.setOnClickListener { act(r.id, "pending", r, h) }
             h.btnDel.setOnClickListener { act(r.id, "delete", r, h) }
             /* 💬 v6.0.3 — রিকোয়েস্টের পাশেই রিপ্লাই: চ্যাট খুলে যাবে, নাম আগেই জানা
-               (ইউজারের অ্যাপে সাথে সাথে নোটিফিকেশন চলে যাবে) */
+               (ইউজারের অ্যাপে সাথে সাথে নোটিফিকেশন চলে যাবে)
+               🆕 ফিক্স-প্যাক: মুভির নামও পাঠানো হয় — উত্তর "আপনার রিকোয়েস্ট মুভির
+               আপডেট" হেডলাইনসহ যাবে (ইউজার বুঝবে কোন রিকোয়েস্টের উত্তর) */
             h.btnReply.setOnClickListener {
-                startActivity(ChatActivity.intent(this@MainActivity, r.name))
+                val mv = if (r.status == "done" && r.movieTitle.isNotBlank()) r.movieTitle else r.movie
+                startActivity(ChatActivity.intent(this@MainActivity, r.name, mv))
             }
         }
 
