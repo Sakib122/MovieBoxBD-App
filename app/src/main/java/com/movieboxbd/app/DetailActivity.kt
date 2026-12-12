@@ -107,6 +107,8 @@ class DetailActivity : AppCompatActivity() {
     private var series = false
     private var movie: MovieItem? = null
     private val ui = Handler(Looper.getMainLooper())
+    /* 🛡 (v6.6) গেট-সতর্কবার্তার ডায়ালগ — onResume প্রতিবারে নতুন ডায়ালগ বসে যাওয়া বন্ধ */
+    private var gateDlg: androidx.appcompat.app.AlertDialog? = null
     /* 📊 (v4.0) মিনি-প্লেয়ারের হার্টবিট — কোন ফোন কোন মুভি/EP দেখছে প্যানেলে লাইভ যাবে */
     private val watchTick = object : Runnable {
         override fun run() {
@@ -1138,8 +1140,11 @@ class DetailActivity : AppCompatActivity() {
 
     /* 🛡 সময়ের আগে ফিরে এসেছে — সতর্কবার্তা (v6.5 মালিকের নির্দেশ):
        রুল-ব্রেকের কোনো লাভ নেই — ▶ প্লে-গেটেও আর সেকেন্ড জমা থাকে না; আবার খুললে
-       পুরো N সেকেন্ড নতুন করে এক নিঃশ্বাসে দেখতে হবে। টং-লাইন শুধু 🌐 ব্রাউজার-মোডে। */
+       পুরো N সেকেন্ড নতুন করে এক নিঃশ্বাসে দেখতে হবে। টং-লাইন শুধু 🌐 ব্রাউজার-মোডে।
+       🛡 (v6.6) খোলা সতর্কবার্তা থাকলে নতুন করে আর বসানো হয় না — onResume প্রতিবারে
+       ডায়ালগ বেমাল বেমাল বসে যাওয়ার বাগ বন্ধ। */
     private fun showGateWarning(remainingSec: Int) {
+        if (gateDlg?.isShowing == true) return
         Stats.gateFail(this, remainingSec)
         val dlSector = Ads.pendingIsDownloadSector(this)
         val watchSec = RemoteAds.watchSeconds()
@@ -1156,7 +1161,7 @@ class DetailActivity : AppCompatActivity() {
                 "\"বিজ্ঞাপন আবার খুলুন\" চাপলে অ্যাড আবার খুলবে — এবার পুরো $watchSec সেকেন্ড নতুন করে এক নিঃশ্বাসে দেখে ফিরে আসুন, তখনই মুভিটা চলবে।\n\n" +
                 "পুরো দেখা হলে কিছুক্ষণ যেকোনো মুভি-প্লে অ্যাড-ফ্রি (ডাউনলোড • ব্রাউজার • টেলিগ্রাম আলাদা সেক্টর — প্রতিবার ক্লিকেই গেট)।" + tongNote
         try {
-            androidx.appcompat.app.AlertDialog.Builder(this)
+            gateDlg = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("অ্যাড পুরো দেখা হয়নি")
                 .setMessage(message)
                 .setPositiveButton("বিজ্ঞাপন আবার খুলুন") { _, _ ->
@@ -1301,6 +1306,8 @@ class DetailActivity : AppCompatActivity() {
         /* 📊 (v4.1) পেজ বন্ধ করলে লাইভ-বক্স থেকে সাথে সাথে নামাও — ফুলস্ক্রিনে হাতবদল হলে ওখানেই দেখা চলছে */
         if (!handedOut && player != null) Stats.watchStop(this)
         ui.removeCallbacksAndMessages(null)
+        try { gateDlg?.dismiss() } catch (_: Exception) { }   /* 🛡 (v6.6) ডায়ালগ-লিক বন্ধ */
+        gateDlg = null
         if (handedOut) {
             /* 🎬 প্লেয়ার এখন ফুলস্ক্রিনের হাতে — এখানে ভাঙলে ওখানকার প্লে বন্ধ হয়ে যাবে */
             player = null

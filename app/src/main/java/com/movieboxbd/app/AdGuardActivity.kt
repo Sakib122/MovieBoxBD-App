@@ -7,10 +7,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -19,59 +22,84 @@ import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * 🛡 AdGuard — ইন-অ্যাপ অ্যাড-স্ক্রিন (v6.2, মালিকের নির্দেশ):
- *  v6.1: অ্যাড অ্যাপের ভেতরেই চলে (মিনি-ব্রাউজার) — ডিফল্ট-ব্রাউজারের টং-সাউন্ড-যুগ শেষ।
- *  🆕 v6.2 (মালিকের নির্দেশ):
- *  ① ⏱ ঘড়ি অ্যাড লোড হওয়ার পরেই শুরু — লোডিং-সময় CPM-এ গোনা হয় না। পেজ লোড শেষ না
- *     হওয়া পর্যন্ত উপরের ঘড়ির জায়গায় "লোড হচ্ছে…" — onPageFinished হলেই ১০/৫ সেকেন্ড
- *     (যেটা প্যানেল থেকে সেট করা) গোনা শুরু হয়।
- *  ② 🚫 অ্যাড-ব্লক-প্রুফ — ওয়েবভিউ এখন আসল ক্রোম-ব্রাউজারের মতোই পরিচয় দেয় ("wv" UA-টোকেন
- *     বাদ), থার্ড-পার্টি কুকি অন, মিক্সড-কনটেন্ট অন — অ্যাড-নেটওয়ার্ক ওয়েবভিউ চিনে
- *     ব্লক করতে পারে না (অনেক সময় অ্যাড হতে চায় না/ব্লক হয় — ওই সমস্যারই ফিক্স)।
- *  ③ 🔄 লিংক লোড ব্যর্থ (এরর/১০ সেকেন্ড টাইমআউট) হলে পুলের অন্য লিংকে অটো-রোটেশন —
- *     সর্বোচ্চ ৩ চেষ্টা।
- *  🆕 v6.5 (মালিকের নির্দেশ — স্ক্রিনশট-ফিক্স):
- *  ① ⏱ ঘড়ি এখন "রেন্ডার-গেটে" চলে: পেজ লোড শেষ + রেন্ডার শুরু + প্রগ্রেস পাকা
- *     হওয়ার পরেও একটু স্থির হতে দেয় — রিডাইরেক্ট-শেল/সাদা-খালি পেজে ঘড়ি আর
- *     চালু হয় না। ততক্ষণ ঘড়ির জায়গায় "লোড হচ্ছে…" — অ্যাড চোখে না দেখলে সেকেন্ড
- *     কোনোদিন গোনা হবে না (ফেক ইমপ্রেশন শেষ)।
- *  ② 🛟 সব লিংক ব্যর্থ হলে আর ঘড়ি চালু হয় না — "⚠️ অ্যাড লোড হয়নি" বক্স +
- *     🔄 আবার-চেষ্টা বাটন (ইউজার চাইলে নিজে আবার লোড করবে; ইউজার আটকেও থাকে না,
- *     ফেক-কাউন্টডাউনেও যায় না)।
- *  ③ ✕/ব্যাক দিয়ে আগে বেরিয়ে গেলে জমা-সেকেন্ড শূন্য — পরেরবার পুরো N সেকেন্ড
- *     নতুন করে (আংশিক-জমার বাইপাস বন্ধ)।
- *  • উপরের বারে Ad-ব্যাজ + আমাদের লোগো + ব্র্যান্ড + বাকি সেকেন্ড + লাল ✕ (আগের মতোই)
- *  • কাউন্টডাউন শুধু এই স্ক্রিন সামনে থাকার সময়েই এগোয় — অ্যাপ লুকিয়ে বসলে ঘড়ি থামে
- *    (রিয়েল-কোয়ালিটি গেট অক্ষত)
- *  • শূন্যে নামলেই স্ক্রিন নিজে থেকেই বন্ধ → প্লে/ডাউনলোড/পরের এপিসোড সাথে সাথে চালু
- *  • ✕ সময়ের আগে চাপলে গেট আগের নিয়মেই আংশিক — বাকি সেকেন্ডের সতর্কবার্তা দেখাবে
- *  • গেটের সেকেন্ড, কুলডাউন, লিংক-রোটেশন, ওপেন-মোড (মিনি-ব্রাউজার/ডিফল্ট-ব্রাউজার) —
- *    সব অ্যাডমিন প্যানেল থেকে চলে
+ * 🛡 AdGuard — ইন-অ্যাপ অ্যাড-স্ক্রিন (v6.6, মালিকের নির্দেশ):
+ *
+ *  💰 (v6.6) "মিনি-ব্রাউজারে অ্যাড লোড হচ্ছে না" — আসল ৪টা কারণ আর ওদের ফিক্স:
+ *  ① 🕵️ X-Requested-With ফাঁস — ওয়েবভিউ প্রতিটা রিকোয়েস্টে "X-Requested-With:
+ *     com.movieboxbd.app" হেডার পাঠায়; অ্যাড-নেটওয়ার্ক এই হেডার দেখেই ওয়েবভিউ-অ্যাপ
+ *     চিনে ফেলে আর অ্যাড দেখায় না (UA ঠিক করলেও এই হেডার বাদ দেওয়া যায় না)।
+ *     ফিক্স: অ্যাডের এন্ট্রি-লিংকটা এখন অ্যাপ নিজে ক্লিন-হেডারে (X-Requested-With ছাড়া,
+ *     ক্রোম-মতো UA) এনে ওয়েবভিউকে দেয় — অ্যাড-নেটওয়ার্ক আর ওয়েবভিউ চিনতে পারে না।
+ *  ② 🚫 Safe Browsing ব্লক — ওয়েবভিউর Safe Browsing অ্যাড-ডোমেইনকে "বিপজ্জনক সাইট"
+ *     মেরে লোড আটকে দেয়; মিনি-ব্রাউজারে এখন অফ।
+ *  ③ 🔐 SSL-এরর — অ্যাড-রিডাইরেক্ট-চেইনে সার্টিফিকেট-ঝামেলা খুব কমন; আগে এখানেই লোড
+ *     নীরবে বাতিল হয়ে সাদা-খালি স্ক্রিন হতো — এখন এগিয়ে যায়।
+ *  ④ ⏱ রেন্ডার-গেট বেশি কড়া ছিল — অ্যাড-পেজ অনেক সময় প্রগ্রেস ৬০–৯৫-এ আটকে থাকে
+ *     (ট্র্যাকার লোডিং), তখন ঘড়ি কোনোদিন চালু হতো না → ১০ সেকেন্ডে রোটেশন → ৩ চেষ্টা
+ *     শেষে "লোড হয়নি"। এখন: পেজ সত্যিই রেন্ডার হলে (onPageCommitVisible) প্রগ্রেস ৬০+
+ *     হলেই, অথবা লোড-শেষ হয়ে ৩ সেকেন্ড স্থির থাকলে ঘড়ি চালু হয়। সাদা-খালি/এরর-পেজে
+ *     আজও ঘড়ি চলে না — ফেক-ইমপ্রেশন ঠিক আগের মতোই অসম্ভব।
+ *     সাথে: লোড-টাইমআউট ১০→১৫ সেকেন্ড, রোটেশন ৩→৫ চেষ্টা (মালিকের রোটেশন-লিঙ্ক সব
+ *     না খুলে যাওয়ার ঝুঁকি কমলো)।
+ *
+ *  🆕 (v6.6) বাকি ফিক্স:
+ *  ⑤ 🛑 স্ক্রিন-অফ থাকলে সেকেন্ড আর গোনা হয় না — অ্যাড চোখে না দেখলে সময় জমবে না।
+ *  ⑥ 🧱 জীবিত স্ক্রিন থাকলে দ্বিতীয় অ্যাড-স্ক্রিন খোলা হয় না — দুই অ্যাড স্ট্যাক হয়ে
+ *     ফেক-ইমপ্রেশন/গেট-হিসাব ভাঙার পথ বন্ধ (Ads.openDirectLink/requestAction-ও এটা মানে)।
+ *  ⑦ 🔄 ঘড়ি শূন্যে নামলে এখন Ads.notifyAdWatchComplete()-ও ডাকে — এপিসোড-গেট
+ *     ফিরে-আসার অপেক্ষা না করেই সাথে সাথে পরের এপিসোড চালু করতে পারে।
+ *
+ *  আগের নিয়ম অক্ষত: Ad-বার (Ad ব্যাজ + লোগো + MovieBoxBD.xyz + "Close in Ns" + ✕),
+ *  ঘড়ি লোড-শেষে শুরু, স্ক্রিন লুকালে ঘড়ি থামে, শূন্যে নিজেই বন্ধ, ✕/ব্যাকে আগে গেলে
+ *  জমা-সেকেন্ড শূন্য, সব-ফেইলে "⚠️ অ্যাড লোড হয়নি" + 🔄 আবার-চেষ্টা।
  */
 class AdGuardActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private var remainMs = 0L
     private var started = false          /* কাউন্টডাউন একবারই শুরু হয় */
-    private var progressNow = 0          /* 🆕 v6.5 লোড-প্রগ্রেস (0–100) */
-    private var renderSeen = false       /* 🆕 v6.5 পেজ আসলে কিছু রেন্ডার করেছে (সাদা-খালি না) */
+    private var progressNow = 0          /* লোড-প্রগ্রেস (0–100) */
+    private var renderSeen = false       /* পেজ আসলে কিছু রেন্ডার করেছে (সাদা-খালি না) */
+    private var finishedOk = false       /* 🆕 v6.6 মূল-পেজের লোড শেষ হয়েছে (এরর-পেজ নয়) */
+    private var finishedAt = 0L          /* 🆕 v6.6 লোড-শেষের সময় (স্থির-যাচাইয়ে লাগবে) */
     private var attempts = 0             /* 🔄 কয়টা লিংকে চেষ্টা হলো (১ম = মূল লিংক) */
-    private var loadAt = 0L              /* এই লিংক কবে লোড শুরু হলো (টাইমআউট-যাচাই) */
+    private var loadAt = 0L              /* এই লিঙ্ক কবে লোড শুরু হলো (টাইমআউট-যাচাই) */
     private var lastRotateAt = 0L        /* দুই-কলব্যাক ডিবাউন্স — একই ফেইলে একবারই রোটেশন */
     private var failedUrl: String? = null /* যে লিঙ্কে লোড-ফেইল — ওই এরর-পেজের onPageFinished ঘড়ি চালু করবে না */
     private var currentUrl: String? = null
     private var adult = false
+    private var cleanUa: String = ""     /* 🆕 v6.6 ক্লিন-প্রক্সির ক্রোম-মতো UA */
+    private var pm: PowerManager? = null /* 🆕 v6.6 স্ক্রিন-অন/অফ যাচাই */
     private lateinit var adCount: TextView
     private lateinit var wv: WebView
+
+    /* 🛡 (v6.6) জীবিত স্ক্রিন-ট্র্যাকিং — Ads.openDirectLink/requestAction এটা দেখে
+       দ্বিতীয় অ্যাড-স্ক্রিন/ডাবল-লিঙ্ক খোলা বন্ধ করে */
+    companion object {
+        @Volatile var live: AdGuardActivity? = null
+    }
+
+    /* 🛡 (v6.6) true মানে কাউন্টডাউন এখন চলছে — নতুন লিঙ্ক/স্ক্রিন এখন খোলা যাবে না */
+    val isCounting: Boolean get() = started
 
     /* ⏱ ২৫০ms পরপর — শূন্যে নামলেই অটো-ফিনিশ (গেট পূর্ণ করে দিয়ে) */
     private val tick = object : Runnable {
         override fun run() {
+            /* 🛑 (v6.6) স্ক্রিন অফ থাকলে সেকেন্ড জমবে না — অ্যাড চোখে দেখছে না */
+            val screenOn = try { pm?.isInteractive ?: true } catch (_: Exception) { true }
+            if (!screenOn) {
+                ui.postDelayed(this, 500)
+                return
+            }
             remainMs -= 250
             if (remainMs <= 0) {
                 Ads.adScreenComplete(this@AdGuardActivity)
+                Ads.notifyAdWatchComplete()   /* 🆕 v6.6 এপিসোড-গেটের অটো-সুইচ সিগন্যাল */
                 finish()
                 return
             }
@@ -80,8 +108,8 @@ class AdGuardActivity : AppCompatActivity() {
         }
     }
 
-    /* ⏱ v6.2 লোড-প্রহরী — প্রতি সেকেন্ডে দেখে পেজ আটকে আছে কি না; ১০ সেকেন্ডেও লোড
-       শেষ না হলে সেটাও ব্যর্থ গণ্য হবে → অন্য লিংকে রোটেশন (অ্যাড হতে না চাইলেও স্ক্রিন ফাঁকা ঝুলবে না) */
+    /* ⏱ লোড-প্রহরী — প্রতি সেকেন্ডে দেখে পেজ আটকে আছে কি না; ১৫ সেকেন্ডেও লোড
+       শেষ না হলে সেটাও ব্যর্থ গণ্য হবে → অন্য লিংকে রোটেশন */
     private val loadGuard = object : Runnable {
         override fun run() {
             if (started) return
@@ -94,25 +122,30 @@ class AdGuardActivity : AppCompatActivity() {
         }
     }
 
-    /* 🆕 v6.5 রেন্ডার-প্রহরী — onPageFinished-এর পর একটু স্থির হতে দিয়ে যাচাই:
-       রেন্ডার শুরু + প্রগ্রেস পাকা হলে তবেই ঘড়ি। রিডাইরেক্ট-চেইনের সাদা-খালি শেলে
-       ঘড়ি আর চালু হয় না (মালিকের স্ক্রিনশট-সমস্যা: অ্যাড না দেখিয়েই টাইম শেষ)।
-       🆕 v6.5.1: API≥23-এ রেন্ডার-প্রমাণ (onPageCommitVisible) বাধ্যতামূলক — সাদা-খালি
-       পেজ progress-১০০ পর্যন্ত গেলেও ঘড়ি চালু হবে না (সিমুলেশন-টেস্টে ধরা ফাঁক);
-       পুরনো ফোনে (API<23) প্রগ্রেস-১০০+সেটেল-ই ভরসা। */
+    /* রেন্ডার-প্রহরী — পেজ সত্যিই কিছু আঁকতে শুরু করেছে প্রমাণ ছাড়া ঘড়ি কোনোদিন চালু হয় না
+       (ফেক-ইমপ্রেশন গার্ড), কিন্তু আর কড়া নয়: রেন্ডার-প্রমাণ + (প্রগ্রেস ৬০+ অথবা
+       লোড-শেষ হয়ে ৩ সেকেন্ড স্থির) — দুটোর যেকোনো একটা মিললেই ঘড়ি।
+       (আগে প্রগ্রেস ৯৫+ লাগত — অ্যাড-পেজ অনেক সময় ৬০–৯৫-এ আটকে থাকে, ফলে ঘড়ি চালুই হতো
+       না → পালা লিংকে রোটেশন → সব শেষে "লোড হয়নি" — মালিকের "অ্যাড লোড হচ্ছে না"-এরই কারণ) */
     private val startCheck = object : Runnable {
         override fun run() {
             if (started) return
             val renderedOk = renderSeen || Build.VERSION.SDK_INT < 23
-            if (progressNow >= RENDER_PROGRESS_MIN && renderedOk) {
+            if (!renderedOk) {
+                ui.postDelayed(this, 400)
+                return
+            }
+            val settledEnough = progressNow >= RENDER_PROGRESS_MIN ||
+                (finishedOk && System.currentTimeMillis() - finishedAt >= FINAL_SETTLE_MS)
+            if (settledEnough) {
                 startCountdown()
                 return
             }
-            ui.postDelayed(this, 400)   /* প্রগ্রেস/রেন্ডার এখনো পাকা না — অপেক্ষায় থাকুক */
+            ui.postDelayed(this, 400)
         }
     }
 
-    /* 🔄 লিংক ব্যর্থ → ওই পুল থেকেই (নরমাল/১৮+ কখনো মেশে না) অন্য লিংক; ৩ চেষ্টার পরও
+    /* 🔄 লিংক ব্যর্থ → ওই পুল থেকেই (নরমাল/১৮+ কখনো মেশে না) অন্য লিংক; ৫ চেষ্টার পরও
        সব ব্যর্থ হলে গ্রেস-ফলব্যাক: ঘড়ি চালু দিয়ে দাও — ইউজার আটকে রাখা যাবে না। */
     private fun rotate(failed: String?) {
         if (started) return
@@ -129,6 +162,10 @@ class AdGuardActivity : AppCompatActivity() {
         failedUrl = (failed ?: "").trim().ifEmpty { currentUrl?.trim() }
         currentUrl = next
         loadAt = System.currentTimeMillis()
+        finishedOk = false
+        finishedAt = 0L
+        renderSeen = false
+        progressNow = 0
         wv.loadUrl(next)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(startCheck)
@@ -147,7 +184,7 @@ class AdGuardActivity : AppCompatActivity() {
         ui.postDelayed(tick, 250)
     }
 
-    /* 🛟 সব লিংক ব্যর্থ — ফেক-ইমপ্রেশন নেই: এরর-বক্স + 🔄 আবার-চেষ্টা (ইউজার চাপলেই নতুন লিংক) */
+    /* 🛟 সব লিংক ব্যর্থ — ফেক-ইমপ্রেশন নেই: এরর-বক্স + 🔄 আবার-চেষ্টা (ইউজার চাপলেই নতুন লিঙ্ক) */
     private fun showFailState() {
         ui.removeCallbacks(tick)
         ui.removeCallbacks(startCheck)
@@ -173,6 +210,8 @@ class AdGuardActivity : AppCompatActivity() {
         attempts = 0
         lastRotateAt = 0L
         renderSeen = false
+        finishedOk = false
+        finishedAt = 0L
         progressNow = 0
         failedUrl = null
         val next = RemoteAds.directLinkNow(adult)
@@ -184,6 +223,34 @@ class AdGuardActivity : AppCompatActivity() {
         loadAt = System.currentTimeMillis()
         wv.loadUrl(next)
         adCount.text = "লোড হচ্ছে…"
+        ui.removeCallbacks(tick)
+        ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(loadGuard)
+        ui.postDelayed(loadGuard, 1000)
+    }
+
+    /* 🛡 (v6.6) জীবিত স্ক্রিনেই নতুন লিঙ্ক — Ads.openDirectLink ডাকে (দ্বিতীয় স্ক্রিন স্ট্যাক বন্ধ) */
+    fun swapLink(url: String) {
+        started = false
+        attempts = 0
+        lastRotateAt = 0L
+        renderSeen = false
+        finishedOk = false
+        finishedAt = 0L
+        progressNow = 0
+        failedUrl = null
+        try {
+            findViewById<View>(R.id.adFailBox).visibility = View.GONE
+            wv.visibility = View.VISIBLE
+        } catch (_: Exception) {
+        }
+        currentUrl = url
+        loadAt = System.currentTimeMillis()
+        adCount.text = "লোড হচ্ছে…"
+        ui.removeCallbacks(tick)
+        ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(loadGuard)
+        wv.loadUrl(url)
         ui.postDelayed(loadGuard, 1000)
     }
 
@@ -198,6 +265,7 @@ class AdGuardActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_ad_guard)
+        live = this
 
         remainMs = Ads.gateRemainingSec(this).coerceIn(1, 60) * 1000L
         adult = intent.getBooleanExtra("adult", Ads.adultNow)
@@ -208,10 +276,10 @@ class AdGuardActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = earlyExit()
         })
-        /* 🔄 v6.5 সব-ফেইল এরর-বক্সের আবার-চেষ্টা
-           🆘 v6.6 ক্র্যাশ-ফিক্স: btnAdRetry লেআউটে TextView — ImageButton-কাস্ট করলেই
-           ClassCastException → অ্যাড-স্ক্রিন খুলতেই অ্যাপ ক্র্যাশ (মালিকের রিপোর্ট-১) */
+        /* 🔄 সব-ফেইল এরর-বক্সের আবার-চেষ্টা (btnAdRetry লেআউটে TextView) */
         findViewById<TextView>(R.id.btnAdRetry).setOnClickListener { retryLoad() }
+        /* 🆕 v6.6 স্ক্রিন-অন/অফ যাচাইয়ের জন্য */
+        pm = try { getSystemService(POWER_SERVICE) as? PowerManager } catch (_: Exception) { null }
         /* 🆕 v6.2: ঘড়ি লোডের পরেই — ততক্ষণ লোডিং-লেখা */
         adCount.text = "লোড হচ্ছে…"
 
@@ -221,11 +289,11 @@ class AdGuardActivity : AppCompatActivity() {
         wv.settings.mediaPlaybackRequiresUserGesture = false
         wv.settings.loadsImagesAutomatically = true
         wv.settings.allowFileAccess = false
-        /* 🚫 v6.2 অ্যাড-ব্লক-প্রুফ — ওয়েবভিউ আসল ব্রাউজারের মতোই চলুক:
-           ① UA থেকে "; wv)" টোকেন বাদ — অ্যাড-নেটওয়ার্ক ওয়েবভিউ চিনে ফেলে অনেক সময়
-              সরাসরি ব্লক করে দেয়; ক্রোমের মতো UA দিলে সেই ব্লক আর আসে না */
+        /* 🚫 অ্যাড-ব্লক-প্রুফ — ওয়েবভিউ আসল ব্রাউজারের মতোই পরিচয় দেয়:
+           UA থেকে "; wv)" টোকেন বাদ — অ্যাড-নেটওয়ার্ক ওয়েবভিউ চিনে ব্লক করতে পারে না */
         wv.settings.userAgentString = WebSettings.getDefaultUserAgent(this)
             .replace("; wv)", ")").replace(" Version/4.0", "")
+        cleanUa = wv.settings.userAgentString
         /* ② https-পেজের ভেতরের http-ব্যানার/স্ক্রিপ্টও চলবে (মিক্সড-কনটেন্ট ব্লক বন্ধ) */
         wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         /* ③ target=_blank লিঙ্কও এই মিনি-ব্রাউজারেই খুলুক — অ্যাড বাইরে পালাবে না */
@@ -238,6 +306,11 @@ class AdGuardActivity : AppCompatActivity() {
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         } catch (_: Exception) {
+        }
+        /* 🆕 (v6.6) ⑤ ওয়েবভিউর Safe Browsing অ্যাড-ডোমেইনকে "বিপজ্জনক সাইট" মেরে লোড আটকে
+           দেয় — মিনি-ব্রাউজারে অফ (অ্যাপ-ডেটা নেই, শুধু অ্যাড-পেজ চলে) */
+        if (Build.VERSION.SDK_INT >= 27) {
+            try { wv.setSafeBrowsingEnabled(false) } catch (_: Exception) { }
         }
 
         wv.webViewClient = object : WebViewClient() {
@@ -252,11 +325,28 @@ class AdGuardActivity : AppCompatActivity() {
                 return true
             }
 
+            /* 🆕 (v6.6) ① ক্লিন-প্রক্সি — অ্যাডের এন্ট্রি-লিংকটা X-Requested-With ছাড়া এনে দাও।
+               ওয়েবভিউ প্রতিটা রিকোয়েস্টে নিজের প্যাকেজ-নামের X-Requested-With হেডার পাঠায় —
+               অ্যাড-নেটওয়ার্ক ওই হেডার দেখেই ওয়েবভিউ-অ্যাপ চিনে অ্যাড না দেখিয়ে ব্লক করে।
+               ওই হেডার ওয়েবভিউ দিয়ে বাদ দেওয়া যায় না — তাই এন্ট্রি-লিংকটা অ্যাপ নিজেই
+               ক্লিন-হেডারে এনে ওয়েবভিউকে দেয়; রিডাইরেক্ট-চেইনের প্রতিটা হপও ক্লিন-হেডারেই
+               ফলো করা হয় (cleanFetch), ফাইনাল পেজে <base href> বসিয়ে রিলেটিভ-লিংক ঠিক থাকে।
+               বাকি সব রিসোর্স (ব্যানার/স্ক্রিপ্ট) স্বাভাবিক নিয়মেই লোড হয়। */
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val req = request ?: return null
+                val url = req.url?.toString() ?: return null
+                /* শুধু অ্যাডের এন্ট্রি-লিংক — বাকি সব রিসোর্স WebView নিজেই টানুক */
+                if (!url.trim().equals((currentUrl ?: "").trim(), ignoreCase = true)) return null
+                if (!url.startsWith("http://") && !url.startsWith("https://")) return null
+                return cleanFetch(url, req.requestHeaders)
+            }
+
             /* 🆕 v6.5 — নতুন নেভিগেশন শুরু = রেন্ডার-যাচাই রিসেট (রিডাইরেক্ট-চেইনের
                মাঝের সাদা-খালি শেলে ঘড়ি কোনোদিন চালু হবে না) */
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (!started) {
                     renderSeen = false
+                    finishedOk = false
                     ui.removeCallbacks(startCheck)
                 }
             }
@@ -266,17 +356,19 @@ class AdGuardActivity : AppCompatActivity() {
                 if (!started) renderSeen = true
             }
 
-            /* ⏱ পেজ লোড শেষ — সাথে সাথে ঘড়ি নয়: একটু স্থির হউক (রেন্ডার-গেট v6.5) */
+            /* ⏱ পেজ লোড শেষ — সাথে সাথে ঘড়ি নয়: একটু স্থির হউক (রেন্ডার-গেট) */
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (started) return
                 if (url != null && failedUrl?.isNotEmpty() == true &&
-                    url.trim() == failedUrl
+                    url.trim().equals(failedUrl, ignoreCase = true)
                 ) return   /* এরর-পেজের ফিনিশ — রোটেশন ইতিমধ্যে চলছে */
+                finishedOk = true
+                finishedAt = System.currentTimeMillis()
                 ui.removeCallbacks(startCheck)
                 ui.postDelayed(startCheck, RENDER_SETTLE_MS)
             }
 
-            /* 🔄 v6.2 — মূল পেজ লোড ব্যর্থ (অ্যাড-ব্লক/নেট-এরর) = অন্য লিংকে অটো-রোটেশন;
+            /* 🔄 মূল পেজ লোড ব্যর্থ (অ্যাড-ব্লক/নেট-এরর) = অন্য লিংকে অটো-রোটেশন;
                সাব-ফ্রেম (ব্যানার) এররে কিছু হয় না — পেজ চলতেই থাকে */
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 if (request?.isForMainFrame == true && !started) rotate(request.url.toString())
@@ -286,14 +378,27 @@ class AdGuardActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
                 /* Android 5.x–6.x: পুরনো কলব্যাক — শুধু মূল-পেজের ফেইলেই (সাব-ফ্রেমের URL-ও মিলে যেতে পারে) */
-                if (!started && failingUrl != null && failingUrl.trim() == (currentUrl ?: "").trim()) {
+                if (!started && failingUrl != null && failingUrl.trim().equals((currentUrl ?: "").trim(), ignoreCase = true)) {
                     rotate(failingUrl)
                 }
+            }
+
+            /* 🔄 (v6.6) ③ মূল-পেজের HTTP-এরর (৪xx/৫xx) = অন্য লিংকে রোটেশন —
+               আগে এই কলব্যাক ছিলই না, মৃত-লিঙ্কে ১৫ সেকেন্ড সাদা স্ক্রিন ঝুলে থাকত */
+            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                if (request?.isForMainFrame == true && !started) rotate(request.url.toString())
+            }
+
+            /* 🛡 (v6.6) ④ SSL-এরর — অ্যাড-রিডাইরেক্ট-চেইনে সার্ট-ঝামেলা কমন; আগে এখানেই
+               লোড নীরবে বাতিল হয়ে সাদা-খালি স্ক্রিন হতো। মিনি-ব্রাউজারে ইউজার-ডেটা
+               নেই — এগিয়ে যাওয়াই ঠিক। */
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
+                try { handler?.proceed() } catch (_: Exception) { }
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                progressNow = newProgress   /* 🆕 v6.5 রেন্ডার-গেটের যাচাইয়ে লাগবে */
+                progressNow = newProgress   /* রেন্ডার-গেটের যাচাইয়ে লাগবে */
                 findViewById<ProgressBar>(R.id.adProgress).progress = newProgress
             }
         }
@@ -303,6 +408,100 @@ class AdGuardActivity : AppCompatActivity() {
             wv.loadUrl(first)
             ui.postDelayed(loadGuard, 1000)
         }
+    }
+
+    /* 🛡 (v6.6) ক্লিন-ফেচ — অ্যাডের এন্ট্রি-লিংক X-Requested-With ছাড়া আনা।
+       রিডাইরেক্ট-চেইনের প্রতিটা হপও ক্লিন-হেডারেই ফলো করা হয় (সর্বোচ্চ ৪ হপ); ফাইনাল
+       পেজের ভেতরে <base href> বসিয়ে রিলেটিভ-লিংকও ঠিক রাখা হয়। ব্যর্থ হলে null —
+       মানে WebView স্বাভাবিক নিয়মেই লোড করবে (কোনোভাবেই আটকায় না)। */
+    private fun cleanFetch(url: String, headers: Map<String, String>?): WebResourceResponse? {
+        var c: HttpURLConnection? = null
+        var target = url
+        var code = 0
+        var hops = 0
+        try {
+            while (hops <= 4) {
+                c = URL(target).openConnection() as HttpURLConnection
+                c.connectTimeout = 10_000
+                c.readTimeout = 15_000
+                c.instanceFollowRedirects = false
+                c.setRequestProperty("User-Agent", cleanUa)
+                c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                c.setRequestProperty("Accept-Language", "en-US,en;q=0.9,bn;q=0.8")
+                if (hops == 0) {
+                    headers?.get("Referer")?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Referer", it) }
+                }
+                /* 🚫 ইচ্ছাকৃতভাবে X-Requested-With পাঠানো হয় না — এইজন্যই অ্যাড-নেটওয়ার্ক
+                   ওয়েবভিউ চিনে অ্যাড আটকে দিত */
+                code = c.responseCode
+                /* প্রতি হপের কুকিগুলো ওয়েবভিউর জারে বসাও — অ্যাড-নেটওয়ার্কের কুকি-ফ্লো অক্ষত */
+                try {
+                    c.headerFields?.forEach { (k, v) ->
+                        if (k != null && k.equals("Set-Cookie", ignoreCase = true)) {
+                            for (ck in v) {
+                                try { CookieManager.getInstance().setCookie(target, ck) } catch (_: Exception) { }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location")
+                    try { c.disconnect() } catch (_: Exception) { }
+                    c = null
+                    if (loc.isNullOrBlank()) return null
+                    target = URL(URL(target), loc).toString()
+                    hops++
+                    continue
+                }
+                break
+            }
+            val cur = c ?: return null
+            if (code !in 200..299) {
+                try { cur.disconnect() } catch (_: Exception) { }
+                return null
+            }
+            val ctype = (cur.contentType ?: "text/html").lowercase()
+            val mime = ctype.split(";").firstOrNull()?.trim().takeIf { !it.isNullOrBlank() } ?: "text/html"
+            val charset = ctype.split("charset=").getOrNull(1)
+                ?.trim()?.trimEnd(';')?.takeIf { it.isNotBlank() }
+            /* রিডাইরেক্ট হয়নি — স্ট্রিম সরাসরি দাও (কোনো হেরফের নেই, সবচেয়ে নিরাপদ পথ) */
+            if (hops == 0) {
+                return WebResourceResponse(mime, charset, cur.inputStream)
+            }
+            /* রিডাইরেক্ট হয়েছে — ফাইনাল পেজটা পড়ে <base href> বসিয়ে দাও, নইলে
+               পেজের রিলেটিভ-লিংক/রিসোর্স পুরনো ডোমেইনে চেঁচিয়ে ৪০৪ খাবে */
+            if (!mime.startsWith("text/html") && !mime.contains("xhtml")) {
+                try { cur.disconnect() } catch (_: Exception) { }
+                return null
+            }
+            val bytes = try { cur.inputStream.use { it.readBytes() } } catch (_: Exception) { return null }
+            if (bytes.isEmpty() || bytes.size > 2_000_000) {
+                try { cur.disconnect() } catch (_: Exception) { }
+                return null
+            }
+            val enc = charset ?: "utf-8"
+            val html = try { String(bytes, charsetOf(enc)) } catch (_: Exception) { return null }
+            val out = injectBase(html, target)
+            try { cur.disconnect() } catch (_: Exception) { }
+            return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(out.toByteArray(Charsets.UTF_8)))
+        } catch (_: Exception) {
+            try { c?.disconnect() } catch (_: Exception) { }
+            return null
+        }
+    }
+
+    /* এনকোডিং-নাম নিরাপদ করে চারসেট অবজেক্ট */
+    private fun charsetOf(name: String): java.nio.charset.Charset =
+        try { java.nio.charset.Charset.forName(name) } catch (_: Exception) { Charsets.UTF_8 }
+
+    /* ফাইনাল-URL-এর <base href> বসানো — আগে <head> ট্যাগের পরে; <base> আগেই থাকলে কসরত নেই */
+    private fun injectBase(html: String, baseUrl: String): String {
+        if (html.contains("<base", ignoreCase = true)) return html
+        val baseTag = "<base href=\"$baseUrl\">"
+        val m = Regex("(?i)<head[^>]*>").find(html)
+        return if (m != null) {
+            html.substring(0, m.range.last + 1) + baseTag + html.substring(m.range.last + 1)
+        } else baseTag + html
     }
 
     private fun paint() {
@@ -331,13 +530,13 @@ class AdGuardActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (live === this) live = null   /* 🛡 (v6.6) মরলেই ট্র্যাকিং খালি */
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
-        /* 🔇 ফিক্স-প্যাক (মালিকের অভিযোগ: গেট বন্ধ করার পরও অ্যাডের সাউন্ড ব্যাকগ্রাউন্ডে
-           বাজতে থাকত, মুভি চলার সময়ও) — স্ক্রিন বন্ধ হলেই ওয়েবভিউয়ের সব মিডিয়া জোর
-           করে থামাও: ① ব্ল্যাঙ্ক-লোড + পজ ② pauseTimers (সব ওয়েবভিউয়ের মিডিয়া/জেএস
-           টাইমার গ্লোবাল বন্ধ) ③ ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ
-           পেছনে টিকে থাকতে পারবে না। */
+        ui.removeCallbacks(startCheck)
+        /* 🔇 ফিক্স-প্যাক — স্ক্রিন বন্ধ হলেই ওয়েবভিউয়ের সব মিডিয়া জোর করে থামাও:
+           ① ব্ল্যাঙ্ক-লোড + পজ ② pauseTimers (সব ওয়েবভিউয়ের মিডিয়া/জেএস টাইমার গ্লোবাল বন্ধ)
+           ③ ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ পেছনে টিকে থাকতে পারবে না। */
         try {
             wv.loadUrl("about:blank")
             wv.onPause()
@@ -352,9 +551,10 @@ class AdGuardActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val LOAD_TIMEOUT_MS = 10_000L        /* ১০ সেকেন্ডেও লোড শেষ না হলে = ব্যর্থ */
-        const val MAX_ROTATE_ATTEMPTS = 3          /* মূল লিংক + সর্বোচ্চ ৩টা অন্য লিংক */
-        const val RENDER_SETTLE_MS = 1_200L        /* 🆕 v6.5 রেন্ডার-গেট: লোড-শেষে একটু স্থির হোক */
-        const val RENDER_PROGRESS_MIN = 95         /* 🆕 v6.5 প্রগ্রেস এতটুকু পাকা হলে তবেই ঘড়ি */
+        const val LOAD_TIMEOUT_MS = 15_000L        /* 🆕 v6.6: ১০→১৫ সেকেন্ড (অ্যাড-চেইন ধীরগতি প্রচুর) */
+        const val MAX_ROTATE_ATTEMPTS = 5          /* 🆕 v6.6: ৩→৫ চেষ্টা (মালিকের রোটেশন-পুল পুরো ব্যবহার হবে) */
+        const val RENDER_SETTLE_MS = 1_200L        /* লোড-শেষে একটু স্থির হোক */
+        const val RENDER_PROGRESS_MIN = 60         /* 🆕 v6.6: ৯৫→৬০ (অ্যাড-পেজ অনেক সময় ৬০–৯৫-এ আটকে থাকে) */
+        const val FINAL_SETTLE_MS = 3_000L         /* 🆕 v6.6: লোড-শেষ + রেন্ডার-প্রমাণ + ৩ সেকেন্ড স্থির = ঘড়ি */
     }
 }

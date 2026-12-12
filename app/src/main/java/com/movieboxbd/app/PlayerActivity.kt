@@ -109,6 +109,10 @@ class PlayerActivity : AppCompatActivity() {
        epWatchMs = অ্যাড-পেজে কাটানো মোট মিলিসেকেন্ড; epAwayTs = অ্যাপ শেষ কবে লুকালো */
     private var epWatchMs = 0L
     private var epAwayTs = 0L
+    /* 🛡 (v6.6) এপিসোড-গেটের সতর্কবার্তা ডায়ালগ — বেমাল বসে যাওয়া বন্ধ */
+    private var epGateDlg: androidx.appcompat.app.AlertDialog? = null
+    /* 🛡 (v6.6) অটো-সুইচ সিগন্যাল অ্যামড — AdGuard-ঘড়ি চলাকালীন onResume-হিসাব বন্ধ */
+    private var epAutoArmed = false
     private var started = false
     private var locked = false
     private var controllerVisible = false
@@ -1071,6 +1075,27 @@ class PlayerActivity : AppCompatActivity() {
             Ads.openEpisodeGateAd(this)   /* 💰 র‍্যান্ডম ডিরেক্ট-লিংক (প্লে-গেটের মতোই) */
             player?.pause()
             showEpGate()
+            /* 🆕 (v6.6) ঘড়ি সত্যিই শূন্যে নামলেই (লোডিং/স্ক্রিন-অফ-সময় নয়) পরের এপিসোড
+               নিজে থেকেই চালু — AdGuard-এর notifyAdWatchComplete() সিগন্যালে। আগে ইউজার
+               অ্যাড-স্ক্রিন থেকে ফিরে আসা পর্যন্ত অপেক্ষা লাগত (সময়ের হিসাবও ভুল ছিল)। */
+            if (!RemoteAds.opensInBrowser()) {
+                epAutoArmed = true
+                Ads.epGateDone = {
+                    runOnUiThread {
+                        epAutoArmed = false
+                        val t = pendingEpIdx
+                        if (t >= 0 && t < playUrls.size) {
+                            pendingEpIdx = -1
+                            pendingEpAuto = false
+                            epGateBox.visibility = View.GONE
+                            epWatchMs = 0L
+                            epAwayTs = 0L
+                            Stats.gatePass(this)
+                            doSwitch(t)
+                        }
+                    }
+                }
+            }
         } else {
             doSwitch(target)
         }
@@ -1096,8 +1121,21 @@ class PlayerActivity : AppCompatActivity() {
            খুললে "বিজ্ঞাপন আবার খুলুন" বাটন বাকি সেকেন্ড অনুযায়ী নতুন করে শিডিউল করবে */
         GateSignal.cancel(this)
         val now = System.currentTimeMillis()
+        /* 🛡 (v6.6) অটো-সুইচ সিগন্যাল অ্যামড + ঘড়ি-স্ক্রিন জীবিত = এই হিসাব নয় —
+           AdGuard-কাউন্টডাউন শূন্য হলেই সিগন্যালটাই সুইচ করবে (দুই সুইচ/ভুল সতর্কবার্তা বন্ধ)।
+           ঘড়ি-স্ক্রিন মরে গিয়ে থাকলে নিচের ডায়ালগ নতুন লিঙ্কে ফেরত আনে। */
+        if (!RemoteAds.opensInBrowser()) {
+            if (epAutoArmed && AdGuardActivity.live != null) return
+            epAutoArmed = false
+        }
         if (epAwayTs > 0) {
-            epWatchMs += now - epAwayTs
+            /* 🌐 ব্রাউজার-মোডে বাইরে-কাটা সময় জমে, তবে ২-মিনিট ক্যাপের ভেতরে —
+               অ্যাপ বন্ধ রেখে পরে ফিরে এলে = শূন্য ক্রেডিট (বাইপাস-বন্ধ, Ads.kt-র নিয়মই) */
+            if (RemoteAds.opensInBrowser()) {
+                val cap = maxOf(120_000L, RemoteAds.watchSeconds() * 3000L)
+                val delta = now - epAwayTs
+                if (delta in 1..cap) epWatchMs += delta
+            }
             epAwayTs = 0L
         }
         val need = RemoteAds.watchSeconds() * 1000L
@@ -1109,6 +1147,9 @@ class PlayerActivity : AppCompatActivity() {
             Stats.gatePass(this)
             doSwitch(t)
         } else {
+            /* 🛡 (v6.6) ইন-অ্যাপ মোডে রুল-ব্রেক/অনাথ-সময় = শূন্য — আবার খুললে পুরো N সেকেন্ড */
+            if (!RemoteAds.opensInBrowser()) epWatchMs = 0L
+            if (epGateDlg?.isShowing == true) return   /* 🛡 (v6.6) ডায়ালগ বেমাল বসা বন্ধ */
             /* 🆕 (v6.5 মালিকের নির্দেশ) রুল-ব্রেক = জমা শূন্য — আবার খুললে পুরো N সেকেন্ড
                নতুন করে এক নিঃশ্বাসে দেখতেই হবে (আগে-বাতিল করে "আবার খুলুন"-এ বাকি-সেকেন্ড
                থেকে চলে যাওয়ার বাইপাস এখন বন্ধ) */
@@ -1117,7 +1158,7 @@ class PlayerActivity : AppCompatActivity() {
             epWatchMs = 0L
             epAwayTs = 0L
             try {
-                androidx.appcompat.app.AlertDialog.Builder(this)
+                epGateDlg = androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("অ্যাড পুরো দেখা হয়নি")
                     .setMessage(
                         (if (wasPartial)
@@ -1149,6 +1190,10 @@ class PlayerActivity : AppCompatActivity() {
         val wasAuto = pendingEpAuto
         pendingEpIdx = -1
         pendingEpAuto = false
+        epAutoArmed = false              /* 🛡 (v6.6) অটো-সুইচ সিগন্যালও বাতিল */
+        Ads.epGateDone = null
+        try { epGateDlg?.dismiss() } catch (_: Exception) { }
+        epGateDlg = null
         epGateBox.visibility = View.GONE
         GateSignal.cancel(this)   /* 💓 (v5.7) গেট বাতিল — টং-সিগন্যালও বাতিল */
         /* 🆕 (v6.5) জমা সেকেন্ডও শূন্য — রুল-ব্রেকের লাভ নেই: আবার ⏭ চাপলে পুরো সেকেন্ড নতুন করে */
@@ -1421,6 +1466,11 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
         ui.removeCallbacks(watchTick)   /* 📊 (v4.0) হার্টবিট বন্ধ */
         ui.removeCallbacksAndMessages(null)
+        /* 🛡 (v6.6) এপিসোড-গেটের অটো-সুইচ সিগন্যাল + সতর্কবার্তা পরিষ্কার */
+        if (epAutoArmed) Ads.epGateDone = null
+        epAutoArmed = false
+        try { epGateDlg?.dismiss() } catch (_: Exception) { }
+        epGateDlg = null
         if (live === this) live = null
         if (killed) {
             /* 🆕 (v6.6) ক্রস-কিল — নতুন প্লেব্যাক শুরু হয়েছে; হস্তান্তর নয়, সরাসরি বন্ধ */

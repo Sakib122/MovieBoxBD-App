@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 
 /**
  * 💰 অ্যাড-গেট v5.3 — সব কন্ট্রোল অ্যাডমিন প্যানেল থেকে (RemoteAds)।
@@ -76,11 +78,31 @@ object Ads {
     /* 🔞 এখন যে মুভির পেজ খোলা সেটা ১৮+ কি না — DetailActivity সেট করে */
     var adultNow: Boolean = false
 
+    /* 🆕 (v6.6) এপিসোড-গেটের অটো-সুইচ সিগন্যাল — AdGuard-ঘড়ি সত্যিই শূন্যে নামলে ডাকা হয়।
+       আগে এপিসোড-সুইচ হতো PlayerActivity-র onPause/onResume-হিসাবে — অ্যাড-লোডিং-সময় আর
+       স্ক্রিন-অফ-সময়ও "অ্যাড দেখা সময়" হিসেবে জমত (ফেক-ইমপ্রেশন), আর ঘড়ি শেষ হয়ে গেলেও
+       ইউজার ফিরে না আসা পর্যন্ত পরের এপিসোড চালু হতো না। এখন ঘড়ি শূন্য হলেই সুইচ। */
+    @Volatile var epGateDone: (() -> Unit)? = null
+    private val mainUi = Handler(Looper.getMainLooper())
+
+    /** AdGuard-কাউন্টডাউন শূন্যে নামলে ডাকে — জমানো কলব্যাক মেইন-থ্রেডে চালায় */
+    fun notifyAdWatchComplete() {
+        val cb = epGateDone
+        epGateDone = null
+        if (cb != null) mainUi.post { try { cb() } catch (_: Exception) {} }
+    }
+
     /* ══════════ 🛡 লাইফসাইকেল-হুক — অ্যাক্টিভিটি দুটোই ডাকবে ══════════ */
 
-    /** অ্যাপ লুকালো (onPause) — গেট চলমান থাকলে এই মুহূর্ত থেকেই অ্যাড-পেজের সময় গোনা হবে */
+    /** অ্যাপ লুকালো (onPause) — 🛡 (v6.6) শুধু ব্রাউজার-মোডেই ঘড়ির অ্যাঙ্কর বসায়।
+     *  আগে ইন-অ্যাপ মোডেও DetailActivity-র onPause অ্যাঙ্কর বসাত — ফলে গেট চলাকালীন অ্যাপ
+     *  থেকে বেরিয়ে গিয়ে (প্রসেস মারা গিয়ে) পরে ফিরলে বাইরে কাটানো পুরো সময়টাই
+     *  "অ্যাড দেখা সময়" হিসেবে জমে যেত → অ্যাড না দেখেই প্লে/ডাউনলোড হয়ে যেত
+     *  (মালিকের রিপোর্ট-করা "অ্যাপ থেকে বের হয়ে আবার ঢুকলে আর অ্যাড চায় না" বাইপাসেরই মূল ফাঁক)।
+     *  ইন-অ্যাপ মোডে ঘড়ি এখন শুধু AdGuard-স্ক্রিনের নিজের জোড়া থেকে জমে (adScreenResume ↔ adScreenPause)। */
     fun onGatePause(ctx: Context) {
         try {
+            if (!RemoteAds.opensInBrowser()) return   /* 🛡 v6.6: ইন-অ্যাপ মোডে অ্যাঙ্কর নেই */
             val p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             if (p.getBoolean(K_PEND, false) && p.getLong(K_AWAY, 0L) == 0L) {
                 p.edit().putLong(K_AWAY, System.currentTimeMillis()).apply()
@@ -117,10 +139,18 @@ object Ads {
             }
             return GateResume.None
         }
-        /* ফিরে এসেছি — লুকানো-সময়টা এখনই অ্যাড-ভিউতে জমা করো */
+        /* ফিরে এসেছি — লুকানো-সময়টা এখনই অ্যাড-ভিউতে জমা করো
+           🛡 (v6.6) বাইপাস-বন্ধ: ইন-অ্যাপ মোডে অ্যাড-স্ক্রিনের বাইরে কাটা সময় আর ক্রেডিট হয় না —
+           ঘড়ি শুধু AdGuard-স্ক্রিনের নিজের জোড়া থেকেই জমে; পুরনো/অনাথ অ্যাঙ্কর নিচের সেভ-লাইনেই শূন্য।
+           🌐 ব্রাউজার-মোডে বাইরে-কাটা সময় জমে, তবে ক্যাপের ভেতরে (সর্বোচ্চ ২ মিনিট) —
+           অ্যাপ বন্ধ রেখে পরে ফিরে এলে = শূন্য ক্রেডিট, আবার অ্যাড দেখতেই হবে। */
         val away = p.getLong(K_AWAY, 0L)
         var watch = p.getLong(K_WATCH, 0L)
-        if (away > 0) watch += now - away
+        if (away > 0 && RemoteAds.opensInBrowser()) {
+            val cap = maxOf(120_000L, RemoteAds.watchSeconds() * 3000L)
+            val delta = now - away
+            if (delta in 1..cap) watch += delta
+        }
         val need = RemoteAds.watchSeconds() * 1000L
         /* 🆕 (v5.3) ⬇ ডাউনলোড-সেক্টর = প্রতিবার ফ্রেশ: শুধু এই চেষ্টার অ্যাড-টাইমই গোনা
            হয়, আগের চেষ্টার জমা যোগ হয় না; আবার বাকি থাকলে জমাও শূন্য — পরের ক্লিকে
@@ -132,8 +162,22 @@ object Ads {
             return if (ok) GateResume.Done else GateResume.Early(left)
         }
         p.edit().putLong(K_WATCH, watch).putLong(K_AWAY, 0L).apply()
-        return if (watch >= need) GateResume.Done
-        else GateResume.Early(((need - watch + 999) / 1000L).toInt())
+        if (watch >= need) {
+            /* 🆕 (v6.6) গেট পূর্ণ = ২-মিনিট ফ্রি-উইন্ডো এখন থেকে গোনা হবে — আগে ঘড়ি গেট-শুরুতেই
+               বসে যেত, ফলে অ্যাড পুরো না দেখার আগেই ফ্রি-উইন্ডো চলে যেত */
+            stampCooldown(ctx)
+            return GateResume.Done
+        }
+        return GateResume.Early(((need - watch + 999) / 1000L).toInt())
+    }
+
+    /* ⏱ কুলডাউন-ঘড়ি এখনই বসাও (চলমান মুভি নরমাল/১৮+ সেই ঘড়িতে) */
+    private fun stampCooldown(ctx: Context) {
+        try {
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putLong(lastGateKey(), System.currentTimeMillis()).apply()
+        } catch (_: Exception) {
+        }
     }
 
     /* ══════════ গেট চালু / কুলডাউন ══════════ */
@@ -195,7 +239,15 @@ object Ads {
                 /* 🌐 মালিকের সুইচ "ব্রাউজারে অ্যাড" — ডিফল্ট-ব্রাউজার-যুগ ফিরে এলো */
                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
             } else {
-                /* 🛡 ডিফল্ট: অ্যাপের ভেতরের মিনি-ব্রাউজার */
+                /* 🛡 (v6.6) জীবিত AdGuard-স্ক্রিন থাকলে দ্বিতীয় স্ক্রিন নয় —
+                   ঘড়ি শুরু হয়নি (লোডিং/ফেইল-স্টেটে) থাকলে সেই স্ক্রিনেই নতুন লিঙ্ক বসাও;
+                   কাউন্টডাউন চলছে হলে কিছু খোলা হবে না (ফেক-ইমপ্রেশন + স্ট্যাক বন্ধ) */
+                val live = AdGuardActivity.live
+                if (live != null) {
+                    if (live.isCounting) return false
+                    live.swapLink(url)
+                    return true
+                }
                 Intent(ctx, AdGuardActivity::class.java)
                     .putExtra("url", url)
                     .putExtra("adult", adult)
@@ -325,9 +377,13 @@ object Ads {
         /* ⬇ ডাউনলোড-সেক্টরে কুলডাউন-চেকই নেই — প্রতিবার ক্লিকে গেট; ▶ প্লে: আগের মতো */
         if (!dlSector && playGateFree(activity)) return true
         val p = activity.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val pendHad = p.getBoolean(K_PEND, false)
+        /* 🛡 (v6.6) চলমান অ্যাড-স্ক্রিন জীবিত থাকলে আর কিছু খোলা হয় না — এক গেট = একটাই স্ক্রিন।
+           স্ক্রিন মরে গিয়ে থাকলে (প্রসেস-মৃত্যু) নিচের হিল-লজিকই নতুন লিঙ্ক খুলে দেবে। */
+        if (pendHad && AdGuardActivity.live != null) return false
         /* 💡 চলমান গেটের ভেতরে আরেকটা ক্লিক এলে নতুন লিংক খোলা হয় না —
            এক গেট = একটাই ওপেন (ইমপ্রেশন ফুলে যাওয়া বন্ধ) */
-        val gateRunning = p.getBoolean(K_PEND, false) &&
+        val gateRunning = pendHad &&
             System.currentTimeMillis() - p.getLong(K_TS, 0L) < (RemoteAds.watchSeconds() + 3) * 1000L
         /* ▶ প্লে (v5.2): আংশিক জমা থাকলে সেটুকুই ধরে রাখা — বাকিটুকু দেখলেই প্লে।
            ⬇ ডাউনলোড-সেক্টর (v5.3): জমা রাখাই নেই — প্রতিবার ফ্রেশ পুরো ১০। */
@@ -347,7 +403,9 @@ object Ads {
             .putString(K_TITLE, title)
         if (!gateRunning && !keepProgress) ed.putLong(K_WATCH, 0L).putLong(K_AWAY, 0L)
         ed.apply()
-        if (!gateRunning) {
+        /* 🛡 (v6.6) খোলা-শর্ত: নতুন গেট, অথবা পেন্ডিং গেটের স্ক্রিন মরে গেছে (হিল) —
+           দুই ক্ষেত্রেই একটাই লিঙ্ক খুলবে; জীবিত স্ক্রিন থাকলে আগেই উপরে return হয়ে গেছে */
+        if (!gateRunning || AdGuardActivity.live == null) {
             /* খুলতে না পারলে গেট বাতিল — ইউজার আটকে থাকবে না */
             if (!openDirectLink(activity, adultNow)) {
                 clearPending(activity)
