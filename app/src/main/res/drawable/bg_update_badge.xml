@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🔄 (v6.3) আপডেট-ব্যাজ: কমলা পিল — পুরনো পোস্টে নতুন এপিসোড যোগ হলে
+     পোস্টারের কোণায় ছোট করে "আপডেট" লেখা বসে (UpdateTracker-এর ইভেন্ট অনুযায়ী) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#FF9F43"
+        android:endColor="#E8590C" />
+    <corners android:radius="9dp" />
+</shape>
