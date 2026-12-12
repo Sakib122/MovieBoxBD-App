@@ -68,6 +68,12 @@ class DetailActivity : AppCompatActivity() {
             return i
         }
 
+        /* 📜 (ফিক্স) হিস্ট্রি-ক্লিক → সরাসরি প্লে: HistoryActivity এই ফ্ল্যাগ সেট করে
+           ডিটেইল খোলে, আর onCreate-এর শেষে শেষ চলা লিংক/এপিসোড চালু হয়ে যায়
+           (গেট-নিয়ম একই থাকে — playLink fromUser=true); একবার কনজিউম হলেই রিসেট */
+        var autoplayPending = false
+        var autoplayEp = ""
+
         /* ⭐ For You ক্যাশ — প্রতি ডিটেইল-ওপেনে নেটওয়ার্ক যেন না লাগে (১০ মিনিট ফ্রেশ) */
         private var fyCache: List<MovieItem> = emptyList()
         private var fyTs: Long = 0
@@ -273,6 +279,18 @@ class DetailActivity : AppCompatActivity() {
 
         /* ⭐ For You — রিকমেন্ডেশন গ্রিড */
         loadForYou(m)
+
+        /* 📜 (ফিক্স) হিস্ট্রি-ক্লিকে এসে থাকলে খুললেই শেষ চলা লিংক/এপিসোড চালু —
+           না মিললে সবচেয়ে ছোট EP (playFirst)। ভিউ-সেটআপ শেষ হওয়ার পরে চালানো
+           হচ্ছে, নইলে startMini-এর ভিউগুলো তখনো বানানো হয়নি */
+        if (autoplayPending) {
+            autoplayPending = false
+            val want = autoplayEp
+            autoplayEp = ""
+            val resume = m.links.firstOrNull { it.name == want }
+            if (resume != null && resume.streamUrl.isNotBlank()) playLink(resume, true)
+            else playFirst()
+        }
     }
 
     /* ══════════ 🎬 মিনি-প্লেয়ার ══════════ */
@@ -319,6 +337,8 @@ class DetailActivity : AppCompatActivity() {
         releaseMini()
         playingUrl = url
         playingName = name
+        /* 📜 (ফিক্স) হিস্ট্রি জমা — record() আগে কোথাও ডাকা হতো না, তাই হিস্ট্রি-পেজ সবসময় ফাঁকা থাকত */
+        movie?.let { mm -> try { WatchHistory.record(this@DetailActivity, mm, name) } catch (_: Exception) {} }
         miniFailShown = false
         /* ✅ এখন যেটা প্লে হচ্ছে শুধু সেটাই সবুজ-মার্ক পাবে */
         refreshPlayingMark()

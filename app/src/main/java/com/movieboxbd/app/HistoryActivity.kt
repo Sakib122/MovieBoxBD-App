@@ -143,6 +143,7 @@ class HistoryActivity : AppCompatActivity() {
             h.itemView.setOnClickListener {
                 /* হিস্ট্রি থেকে ক্লিক = সরাসরি প্লে (আগের মতো গেট-নিয়ম চলবেই);
                    সব লিংকসহ MovieItem জমা থাকে, তাই কোনো রিফেচ লাগে না */
+                DetailActivity.autoplayEp = e.ep   /* 📜 শেষ যে EP চলছিল — খুললেই সেটা চালু হবে */
                 DetailActivity.autoplayPending = e.item.links.isNotEmpty()
                 startActivity(DetailActivity.intent(this@HistoryActivity, e.item))
             }

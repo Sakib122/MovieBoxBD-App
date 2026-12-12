@@ -294,7 +294,7 @@ object FloatPlayer {
         val root = FrameLayout(act)
         val bg = GradientDrawable().apply {
             setColor(0xF20C1420.toInt())
-            cornerRadii(floatArrayOf(16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f, 0f, 0f))
+            setCornerRadii(floatArrayOf(16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f, 0f, 0f))   /* (ফিক্স) GradientDrawable-এর আসল মেথড নাম cornerRadii নয় */
         }
         root.background = bg
         root.outlineProvider = object : ViewOutlineProvider() {

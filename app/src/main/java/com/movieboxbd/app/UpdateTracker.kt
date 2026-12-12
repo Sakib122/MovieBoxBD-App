@@ -260,7 +260,7 @@ object UpdateTracker {
 
             /* 🖼 পোস্টার — ছোট (লার্জ আইকন) + টানলে বড় (BigPicture) */
             if (!m.poster.isNullOrBlank()) {
-                val big = loadBitmap(m.poster!!, 640)
+                val big = loadBitmap(m.poster, 640)
                 if (big != null) {
                     val small = if (maxOf(big.width, big.height) > 160)
                         Bitmap.createScaledBitmap(big, 160, 160 * big.height / big.width, true)
