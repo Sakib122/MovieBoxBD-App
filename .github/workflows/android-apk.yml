@@ -10,9 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.5)'
+        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.6)'
         required: false
-        default: '6.5'
+        default: '6.6'
+      version_code:
+        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.6 = 36; আপডেট-চেক এটাই মেলায়)'
+        required: false
+        default: '36'
       admin_version:
         description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
         required: false
@@ -52,7 +56,7 @@ jobs:
 
       # 🆕 v6.0 — দুই মডিউল একসাথে বিল্ড (:app + :admin)
       - name: APK বিল্ড (ইউজার + অ্যাডমিন)
-        run: gradle assembleDebug --no-daemon -PappVersionName=${{ github.event.inputs.version }} -PadminVersionName=${{ github.event.inputs.admin_version }}
+        run: gradle assembleDebug --no-daemon -PappVersionName=${{ github.event.inputs.version }} -PappVersionCode=${{ github.event.inputs.version_code }} -PadminVersionName=${{ github.event.inputs.admin_version }}
 
       - name: APK রেডি করো
         run: |
@@ -86,11 +90,10 @@ jobs:
           body: |
             📱 MovieBoxBD v${{ github.event.inputs.version }} — নতুন APK তৈরি হয়েছে!
 
-            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ:
-            • নতুন ডিজাইন — MovieBoxBD লোগো-হেডার + 18+ ব্যাজ
-            • MovieBox-স্টাইল সার্চ-বার — সাম্প্রতিক মুভির নাম অটো-স্লাইড, লাইভ-সার্চ
-            • 🎬 Movie Request — নাম + মুভির নাম + সাল (ঐচ্ছিক)
-            • 💬 Admin Chat — Messenger-স্টাইল (টেক্সট + ছবি + ভয়েস)
+            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ (v${{ github.event.inputs.version }} — অ্যাড-ইনকাম ফিক্স-প্যাক):
+            • 💰 মিনি-ব্রাউজারে অ্যাড লোড-ব্যর্থতার ৪ কারণের ফিক্স (X-Requested-With ফাঁস + Safe Browsing + SSL + রেন্ডার-গেট)
+            • 🚫 "অ্যাপ থেকে বের হয়ে আবার ঢুকলে আর অ্যাড চায় না" বাইপাস বন্ধ
+            • 🚫 ফেক-ইমপ্রেশন বন্ধ — স্ক্রিন-অফে ঘড়ি থামে, লোডিং-সময় জমে না
 
             🛠 **MovieBoxBDAdmin.apk** — অ্যাডমিন প্যানেলের আলাদা অ্যাপ (v${{ github.event.inputs.admin_version }}):
             • ওয়েবসাইটের /admin প্যানেলের সেম পাসওয়ার্ড দিয়ে লগইন
