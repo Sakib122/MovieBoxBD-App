@@ -208,8 +208,10 @@ class AdGuardActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = earlyExit()
         })
-        /* 🔄 v6.5 সব-ফেইল এরর-বক্সের আবার-চেষ্টা */
-        findViewById<ImageButton?>(R.id.btnAdRetry)?.setOnClickListener { retryLoad() }
+        /* 🔄 v6.5 সব-ফেইল এরর-বক্সের আবার-চেষ্টা
+           🆘 v6.6 ক্র্যাশ-ফিক্স: btnAdRetry লেআউটে TextView — ImageButton-কাস্ট করলেই
+           ClassCastException → অ্যাড-স্ক্রিন খুলতেই অ্যাপ ক্র্যাশ (মালিকের রিপোর্ট-১) */
+        findViewById<TextView>(R.id.btnAdRetry).setOnClickListener { retryLoad() }
         /* 🆕 v6.2: ঘড়ি লোডের পরেই — ততক্ষণ লোডিং-লেখা */
         adCount.text = "লোড হচ্ছে…"
 

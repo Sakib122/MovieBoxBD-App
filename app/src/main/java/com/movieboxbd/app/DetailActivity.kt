@@ -95,6 +95,13 @@ class DetailActivity : AppCompatActivity() {
         /* এই অ্যাক্টিভিটি জীবিত কি না (ফুলস্ক্রিন প্লেয়ার ফেরত দেওয়ার সময় দেখা হয়) */
         private var instance: DetailActivity? = null
         fun alive(): Boolean = instance?.let { !it.isFinishing && !it.isDestroyed } == true
+
+        /* 🆕 (v6.6) নতুন ডিটেইল-পেজে প্লে শুরুর আগে আগের ডিটেইলের মিনি থাকলে বন্ধ —
+           পুরনো পেজ ব্যাকস্ট্যাকে বসে থাকলেও তার মিনি-প্লেয়ার চলতেই থাকত */
+        fun stopOtherMinis(except: DetailActivity?) {
+            val o = instance ?: return
+            if (o !== except && !o.isFinishing) o.stopMiniInternal()
+        }
     }
 
     private var series = false
@@ -155,6 +162,7 @@ class DetailActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this   /* 🆕 (v6.6) লাইভ-রেজিস্ট্রি — ক্রস-কিল এখান থেকেই চেনে */
         setContentView(R.layout.activity_detail)
 
         val m = intent.getSerializableExtra("item") as? MovieItem ?: run { finish(); return }
@@ -334,6 +342,11 @@ class DetailActivity : AppCompatActivity() {
         if (playingUrl == url && player != null) {
             player?.play(); return
         }
+        /* 🆕 (v6.6) নতুন প্লেব্যাকের আগে সব পুরনো প্লেব্যাক বন্ধ —
+           ① আগের ডিটেইল-পেজের মিনি ② জীবিত ফুলস্ক্রিন প্লেয়ার ③ মিনি-বার
+           (একটা মুভি চলাকালীন আরেকটা চলা = দুই অডিও একসাথে — মালিকের রিপোর্ট-৩) */
+        stopOtherMinis(this)
+        PlayerActivity.live?.killQuietly()
         FloatPlayer.stopIfActive()   /* 🪟 পপআপ ভাসছিল থাকলে আগে বন্ধ — দুটো ভিডিও একসাথে শব্দ করবে না */
         releaseMini()
         playingUrl = url
@@ -730,6 +743,11 @@ class DetailActivity : AppCompatActivity() {
         val next = playable.getOrNull(idx + 1) ?: return
         startMini(next.streamUrl, next.name, 0)
         Toast.makeText(this, "পরের এপিসোড: ${next.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    /* 🆕 (v6.6) ক্রস-কিলের ভেতরের হাত — companion-এর stopOtherMinis এটাই ডাকে */
+    internal fun stopMiniInternal() {
+        releaseMini()
     }
 
     private fun releaseMini() {

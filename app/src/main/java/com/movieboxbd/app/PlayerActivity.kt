@@ -135,6 +135,13 @@ class PlayerActivity : AppCompatActivity() {
     /* 🪟 (v6.1) ব্যাক দিলে প্লেয়ার FloatPlayer-এর মিনি-বারে হস্তান্তর হলে এটা true —
        তখন onPause/onDestroy আর প্লেয়ার ছুঁয়ে দেখবে না (ভিডিও চলতেই থাকবে) */
     private var handedOff = false
+    private var killed = false          /* 🆕 (v6.6) ক্রস-কিল — হস্তান্তর ছাড়া সরাসরি বন্ধ */
+
+    companion object {
+        /* 🆕 (v6.6) জীবিত ফুলস্ক্রিন প্লেয়ারের রেজিস্ট্রি — নতুন প্লেব্যাক শুরুর আগে
+           পুরনোটা বন্ধ (একটা মুভি চলাকালীন আরেকটা চলা = দুই অডিও একসাথে — বন্ধ) */
+        var live: PlayerActivity? = null
+    }
 
     private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
     private val SPEED_LABELS = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
@@ -202,6 +209,11 @@ class PlayerActivity : AppCompatActivity() {
         url = intent.getStringExtra("url") ?: run { finish(); return }
         title = intent.getStringExtra("title") ?: "MovieBoxBD"
         movieName = intent.getStringExtra("movie_name") ?: ""
+        /* 🆕 (v6.6) আগের জীবিত ফুলস্ক্রিন প্লেয়ার নিঃশব্দে বন্ধ — তারপর নিজেকে রেজিস্টার;
+           সাথে ব্যাকস্ট্যাকে বসে থাকা ডিটেইল-পেজের মিনিও বন্ধ (দুই-অডিও বন্ধ) */
+        live?.let { if (it !== this && !it.isFinishing) it.killQuietly() }
+        DetailActivity.stopOtherMinis(null)
+        live = this
         ui.postDelayed(watchTick, 15000L)   /* 📊 (v4.0) হার্টবিট-লুপ চালু (প্রথম বিট ১৫ সে পরে) */
         resumePos = intent.getLongExtra("resume_pos", 0L).coerceAtLeast(0L)
         playUrls = intent.getStringArrayListExtra("urls") ?: ArrayList()
@@ -747,6 +759,13 @@ class PlayerActivity : AppCompatActivity() {
         player = null
         pv.player = null
         finish()
+    }
+
+    /* 🆕 (v6.6) নতুন প্লেব্যাক শুরুর আগে পুরনো ফুলস্ক্রিন থাকলে নিঃশব্দে বন্ধ —
+       হস্তান্তর/মিনি-বার নয়, সরাসরি বন্ধ (killed=true → onDestroy সরাসরি release) */
+    internal fun killQuietly() {
+        killed = true
+        if (!isFinishing) finish()
     }
 
     private fun showAudioDialog() {
@@ -1402,7 +1421,13 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
         ui.removeCallbacks(watchTick)   /* 📊 (v4.0) হার্টবিট বন্ধ */
         ui.removeCallbacksAndMessages(null)
-        if (adopted) {
+        if (live === this) live = null
+        if (killed) {
+            /* 🆕 (v6.6) ক্রস-কিল — নতুন প্লেব্যাক শুরু হয়েছে; হস্তান্তর নয়, সরাসরি বন্ধ */
+            player?.release()
+            player = null
+            pv.player = null
+        } else if (adopted) {
             /* 🎬 ব্যাক দিলে onPause-এই ফেরত গেছে; সিস্টেম মেরে ফেললে এখানে ফেরত —
                কোনোভাবেই প্লেয়ার হারায় না। ডিটেইল পেজ বন্ধ থাকলে এখানেই বন্ধ। */
             val p = player
