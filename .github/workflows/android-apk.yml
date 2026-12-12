@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.6)'
+        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.7)'
         required: false
-        default: '6.6'
+        default: '6.7'
       version_code:
-        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.6 = 36; আপডেট-চেক এটাই মেলায়)'
+        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.7 = 37; আপডেট-চেক এটাই মেলায়)'
         required: false
-        default: '36'
+        default: '37'
       admin_version:
         description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
         required: false
@@ -90,10 +90,10 @@ jobs:
           body: |
             📱 MovieBoxBD v${{ github.event.inputs.version }} — নতুন APK তৈরি হয়েছে!
 
-            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ (v${{ github.event.inputs.version }} — অ্যাড-ইনকাম ফিক্স-প্যাক):
-            • 💰 মিনি-ব্রাউজারে অ্যাড লোড-ব্যর্থতার ৪ কারণের ফিক্স (X-Requested-With ফাঁস + Safe Browsing + SSL + রেন্ডার-গেট)
-            • 🚫 "অ্যাপ থেকে বের হয়ে আবার ঢুকলে আর অ্যাড চায় না" বাইপাস বন্ধ
-            • 🚫 ফেক-ইমপ্রেশন বন্ধ — স্ক্রিন-অফে ঘড়ি থামে, লোডিং-সময় জমে না
+            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ (v${{ github.event.inputs.version }} — ফাস্ট-লোড প্যাক):
+            • 💨 পোস্ট এখন কয়েক গুণ দ্রুত লোড হয় (gzip + সব-ফিড সমান্তরাল + হোম-স্ন্যাপশট)
+            • 💾 পোস্টার ডিস্ক-ক্যাশ — অ্যাপ খুললেই সব পোস্টার নেট ছাড়াই
+            • 💰 অ্যাড ফিক্স অক্ষত (লোড-ফিক্স + বাইপাস-বন্ধ + ফেক-ইমপ্রেশন-বন্ধ)
 
             🛠 **MovieBoxBDAdmin.apk** — অ্যাডমিন প্যানেলের আলাদা অ্যাপ (v${{ github.event.inputs.admin_version }}):
             • ওয়েবসাইটের /admin প্যানেলের সেম পাসওয়ার্ড দিয়ে লগইন
