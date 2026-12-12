@@ -11,7 +11,8 @@ object Config {
 
     /* ── ক্যাটাগরি চিপস (মুভি ট্যাব) — ব্লগের Labels হুবহু লিখো ── */
     val CATEGORY_LABELS = listOf(
-        "Hindi", "Hindi Dubbed", "Bangla", "Korean", "English", "Horror", "Anime"
+        "Hindi", "Hindi Dubbed", "Bangla", "Telugu", "Tamil", "Malayalam",
+        "Korean", "English", "Horror", "Anime"
     )
 
     /* ── ওয়েব সিরিজ চেনার লেবেল ──────────────────────────────── */

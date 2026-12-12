@@ -216,6 +216,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /* 🆕 (v6.5 মালিকের স্ক্রিনশট-ফিক্স) অ্যাপ খুললেই হোম-চিপে হাইলাইট-কালার দেখাবে —
+           আগে pickTab না ডাকায় ওপেনে চিপ ধূসরই থাকত, চাপ দিলে তবেই কালার আসত */
+        findViewById<TextView>(R.id.navHome).isSelected = true
+
         showPane(homePane)
         handleOpenExtras(intent)   /* 🔔 নোটিফিকেশন থেকে এলে ১৮+ / চ্যাট / রিকোয়েস্ট */
 

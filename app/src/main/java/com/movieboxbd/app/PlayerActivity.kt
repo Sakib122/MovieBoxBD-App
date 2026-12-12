@@ -1042,10 +1042,10 @@ class PlayerActivity : AppCompatActivity() {
         if (Ads.episodeGateNeeded(this)) {
             pendingEpIdx = target
             pendingEpAuto = auto
-            /* 🆕 (v5.2) ফ্রেশ-রিসেট বন্ধ: আগের চেষ্টায় আংশিক সেকেন্ড জমা থাকলে সেটুকুই থাকবে —
-               বাতিল করে আবার ⏭ চাপলে শূন্য থেকে না, বাকি সেকেন্ড থেকেই শুরু */
-            val needMs = RemoteAds.watchSeconds() * 1000L
-            if (epWatchMs <= 0L || epWatchMs >= needMs) epWatchMs = 0L
+            /* 🆕 (v6.5 মালিকের বাইপাস-বন্ধ নির্দেশ) প্রতিবার ফুল-ফ্রেশ: আগে আংশিক দেখে
+               বাতিল করে আবার ⏭ চাপলে বাকি-সেকেন্ড থেকে চলত — এখন রুল-ব্রেক করলে
+               জমা শূন্য, প্রতিবারই পুরো N সেকেন্ড নতুন করে */
+            epWatchMs = 0L
             epAwayTs = 0L
             /* 💓 (v5.7 → 🛡 v6.1) অ্যাড এখন অ্যাপের ভেতরের AdGuard-স্ক্রিনে — কাউন্টডাউন
                চোখের সামনেই, শূন্যে নামলেই ফিরে এসে পরের এপিসোড */
@@ -1065,9 +1065,8 @@ class PlayerActivity : AppCompatActivity() {
             "এই এপিসোড শেষ — পরের এপিসোডের আগে ছোট্ট অ্যাড। অ্যাডটা অ্যাপের ভেতরেই চলবে, কাউন্টডাউন শেষ হলে নিজে থেকেই পরের এপিসোড চালু হবে"
         else
             "পরের এপিসোডে যাওয়ার আগে ছোট্ট অ্যাড। অ্যাডটা অ্যাপের ভেতরেই চলবে, কাউন্টডাউন শেষ হলে নিজে থেকেই পরের এপিসোড চালু হবে"
-        /* 🆕 (v5.2) ওভারলেতে এখন বাকি সেকেন্ডই দেখাবে — আগে কিছু দেখা জমা থাকলে ১০ না, বাকিটা */
-        val remain = ((RemoteAds.watchSeconds() * 1000L - epWatchMs + 999) / 1000L).toInt().coerceAtLeast(1)
-        epGateCount.text = remain.toString()
+        /* 🆕 (v6.5) ওভারলেতে এখন সবসময় পুরো সেকেন্ড — জমা-রুল আর নেই (বাইপাস-বন্ধ) */
+        epGateCount.text = RemoteAds.watchSeconds().toString()
         epGateBox.visibility = View.VISIBLE
     }
 
@@ -1091,17 +1090,27 @@ class PlayerActivity : AppCompatActivity() {
             Stats.gatePass(this)
             doSwitch(t)
         } else {
-            val remain = ((need - epWatchMs + 999) / 1000L).toInt()
-            Stats.gateFail(this, remain)
+            /* 🆕 (v6.5 মালিকের নির্দেশ) রুল-ব্রেক = জমা শূন্য — আবার খুললে পুরো N সেকেন্ড
+               নতুন করে এক নিঃশ্বাসে দেখতেই হবে (আগে-বাতিল করে "আবার খুলুন"-এ বাকি-সেকেন্ড
+               থেকে চলে যাওয়ার বাইপাস এখন বন্ধ) */
+            Stats.gateFail(this, ((need - epWatchMs + 999) / 1000L).toInt())
+            val wasPartial = epWatchMs > 0L
+            epWatchMs = 0L
+            epAwayTs = 0L
             try {
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("অ্যাড পুরো দেখা হয়নি")
                     .setMessage(
-                        "আরও $remain সেকেন্ড বাকি ছিল — চিন্তা নেই, এতক্ষণের দেখা সেকেন্ডগুলো ধরে রাখা আছে।\n\n" +
-                            "\"বিজ্ঞাপন আবার খুলুন\" চাপলে অ্যাডটা অ্যাপের ভেতরেই খুলবে — বাকি $remain সেকেন্ড পূর্ণ হলেই পরের এপিসোড চালু হবে।"
+                        (if (wasPartial)
+                            "সময়ের আগে বেরিয়ে গেছেন — তাই এতক্ষণের দেখা সেকেন্ডগুলো জমা থাকবে না (রুল-ব্রেকের লাভ নেই 🙂)।\n\n"
+                        else
+                            "আরও কিছু সেকেন্ড বাকি ছিল।\n\n") +
+                            "\"বিজ্ঞাপন আবার খুলুন\" চাপলে অ্যাডটা অ্যাপের ভেতরেই খুলবে — এবার পুরো " +
+                            RemoteAds.watchSeconds() + " সেকেন্ড নতুন করে দেখলেই পরের এপিসোড চালু হবে।"
                     )
                     .setPositiveButton("বিজ্ঞাপন আবার খুলুন") { _, _ ->
                         Ads.openEpisodeGateAd(this)
+                        showEpGate()
                     }
                     .setNegativeButton("বাতিল") { _, _ ->
                         Ads.resetPlayGate(this)
@@ -1123,7 +1132,8 @@ class PlayerActivity : AppCompatActivity() {
         pendingEpAuto = false
         epGateBox.visibility = View.GONE
         GateSignal.cancel(this)   /* 💓 (v5.7) গেট বাতিল — টং-সিগন্যালও বাতিল */
-        /* 🆕 (v5.2) জমা সেকেন্ড মুছি না — আবার ⏭ চাপলে বাকি সেকেন্ড থেকেই গেট শুরু হবে */
+        /* 🆕 (v6.5) জমা সেকেন্ডও শূন্য — রুল-ব্রেকের লাভ নেই: আবার ⏭ চাপলে পুরো সেকেন্ড নতুন করে */
+        epWatchMs = 0L
         epAwayTs = 0L
         Ads.resetPlayGate(this)   /* 🛡 বাতিল = কুলডাউন-ফাঁক বন্ধ — পরের ক্লিকে আবার গেট */
         Stats.gateCancel(this)

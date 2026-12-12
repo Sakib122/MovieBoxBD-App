@@ -94,4 +94,49 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
+
+    <!-- 🛟 v6.5 সব লিংক ব্যর্থ — ফেক-ঘড়ি নয়: এরর-বক্স + আবার-চেষ্টা -->
+    <LinearLayout
+        android:id="@+id/adFailBox"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#0A0F18"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⚠️ অ্যাড লোড হয়নি"
+            android:textColor="#FFC24B"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="ইন্টারনেট চেক করে আবার চেষ্টা করো —\nঅ্যাড চোখে দেখলেই ঘড়ি গুনবে (ফেক-ইমপ্রেশন নেই)"
+            android:textColor="#8B94B8"
+            android:textSize="13.5sp" />
+
+        <TextView
+            android:id="@+id/btnAdRetry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_send_btn"
+            android:paddingStart="26dp"
+            android:paddingTop="11dp"
+            android:paddingEnd="26dp"
+            android:paddingBottom="11dp"
+            android:text="🔄 আবার চেষ্টা করো"
+            android:textColor="#FFFFFF"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>
