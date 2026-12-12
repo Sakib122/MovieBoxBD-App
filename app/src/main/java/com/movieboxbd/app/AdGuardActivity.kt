@@ -233,6 +233,22 @@ class AdGuardActivity : AppCompatActivity() {
         super.onDestroy()
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
+        /* 🔇 ফিক্স-প্যাক (মালিকের অভিযোগ: গেট বন্ধ করার পরও অ্যাডের সাউন্ড ব্যাকগ্রাউন্ডে
+           বাজতে থাকত, মুভি চলার সময়ও) — স্ক্রিন বন্ধ হলেই ওয়েবভিউয়ের সব মিডিয়া জোর
+           করে থামাও: ① ব্ল্যাঙ্ক-লোড + পজ ② pauseTimers (সব ওয়েবভিউয়ের মিডিয়া/জেএস
+           টাইমার গ্লোবাল বন্ধ) ③ ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ
+           পেছনে টিকে থাকতে পারবে না। */
+        try {
+            wv.loadUrl("about:blank")
+            wv.onPause()
+            wv.pauseTimers()
+        } catch (_: Exception) {
+        }
+        try {
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            wv.destroy()
+        } catch (_: Exception) {
+        }
     }
 
     private companion object {

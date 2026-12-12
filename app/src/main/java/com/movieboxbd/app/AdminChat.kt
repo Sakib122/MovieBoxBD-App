@@ -35,7 +35,9 @@ object AdminChat {
         val media: String,
         val ts: Long,       // দেখানোর জন্য (মিলিসেকেন্ড)
         val sec: Double,    // 🛠 সার্ভারের after-ফিল্টারের জন্য পুরো প্রিসিশন
-        val mid: String     // 🛠 সার্ভারের unique আইডি (ডুপ্লিকেট-চেকের চাবি)
+        val mid: String,    // 🛠 সার্ভারের unique আইডি (ডুপ্লিকেট-চেকের চাবি)
+        val dur: Int = 0,   // 🆕 ভয়েসের দৈর্ঘ্য (সেকেন্ড) — বাবলে ⏱ 0:12
+        val rh: String = "" // 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন (কোন রিকোয়েস্টের উত্তর)
     )
 
     data class SendResult(val ok: Boolean, val tsMs: Long, val mid: String)
@@ -67,13 +69,15 @@ object AdminChat {
         File(ctx.cacheDir, "voice_" + System.currentTimeMillis() + ".m4a")
 
     /* ── মেসেজ পাঠানো — টেক্সট / ছবি / ভয়েস যেকোনো একটা ──
-       ব্যাকগ্রাউন্ড থ্রেড থেকে ডাকতে হবে। ফেরত: SendResult(ok, tsMs, mid) */
+       ব্যাকগ্রাউন্ড থ্রেড থেকে ডাকতে হবে। ফেরত: SendResult(ok, tsMs, mid)
+       🆕 dur = ভয়েসের দৈর্ঘ্য (সেকেন্ড) — বাবলে ⏱ দেখাবে */
     fun send(
         ctx: Context,
         name: String,
         text: String,
         image: File? = null,
-        voice: File? = null
+        voice: File? = null,
+        dur: Int = 0
     ): SendResult {
         val api = Config.ADMIN_API.trimEnd('/')
         if (api.isBlank() || name.isBlank()) return SendResult(false, 0, "")
@@ -108,6 +112,7 @@ object AdminChat {
             }
             field("name", name.take(40))
             if (text.isNotBlank()) field("text", text.take(2000))
+            if (dur > 0) field("dur", dur.toString())   /* 🆕 ভয়েস-দৈর্ঘ্য */
             image?.let { fileField("image", it, guessImageMime(it)) }
             voice?.let { fileField("voice", it, "audio/mp4") }
             out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
@@ -163,7 +168,9 @@ object AdminChat {
                         media = o.optString("m", ""),
                         ts = (sec * 1000).toLong(),
                         sec = sec,
-                        mid = o.optString("mid", "")
+                        mid = o.optString("mid", ""),
+                        dur = o.optInt("d", 0),
+                        rh = o.optString("rh", "")
                     )
                 )
             }

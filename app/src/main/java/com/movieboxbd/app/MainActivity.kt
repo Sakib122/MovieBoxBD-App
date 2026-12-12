@@ -841,6 +841,10 @@ class MainActivity : AppCompatActivity() {
         beatUi.postDelayed(beatTick, 60_000L)
         homeAdapter?.resumeHero()
         if (tab == NAV_HOME) startHint()
+        /* 🛡 ফিক্স-প্যাক (মালিকের অভিযোগ: প্যানেলে অ্যাড-সেটিং বদলালে অ্যাপে আসতে
+           অনেক লেট হতো — আগে শুধু onCreate-এ টানা হতো) — হোমে ফিরলেই টাটকা
+           অ্যাড-কনফিগ টানি: গেট-সেকেন্ড/কুলডাউন/মিনি-ব্রাউজার-সুইচ সব সেকেন্ডেই সেম */
+        RemoteAds.refreshAsync(this)
     }
 
     override fun onPause() {

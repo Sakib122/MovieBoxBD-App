@@ -398,7 +398,8 @@ class AdminChatActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, "ভয়েস পাঠানো হচ্ছে…", Toast.LENGTH_SHORT).show()
-        sendVoiceFile(f)
+        /* 🆕 দৈর্ঘ্যও পাঠাও — অ্যাডমিনের ইনবক্সে ⏱ দেখাবে */
+        sendVoiceFile(f, ((System.currentTimeMillis() - recStartMs) / 1000).toInt())
     }
 
     /** ✕ বাতিল — যে-কোনো সময়ে (লক হোক বা না হোক) */
@@ -434,7 +435,7 @@ class AdminChatActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, "ভয়েস পাঠানো হচ্ছে…", Toast.LENGTH_SHORT).show()
-        sendVoiceFile(f)
+        sendVoiceFile(f, (dur / 1000).toInt())
     }
 
     private fun startRecorder(): Boolean {
@@ -471,9 +472,10 @@ class AdminChatActivity : AppCompatActivity() {
         return f
     }
 
-    private fun sendVoiceFile(f: File) {
+    /* 🆕 dur = ভয়েসের দৈর্ঘ্য (সেকেন্ড) — সার্ভারে জমা হয়, দুই পক্ষেই ⏱ দেখাবে */
+    private fun sendVoiceFile(f: File, dur: Int) {
         Thread {
-            val r = AdminChat.send(this, name, "", voice = f)
+            val r = AdminChat.send(this, name, "", voice = f, dur = dur)
             runOnUiThread { if (!r.ok) toast("ভয়েস পাঠানো যায়নি — আবার চেষ্টা করো") }
             f.delete()
             if (r.ok) fetchMessages()
@@ -529,8 +531,10 @@ class AdminChatActivity : AppCompatActivity() {
             val img: ImageView = v.findViewById(R.id.msgImg)
             val voiceRow: LinearLayout = v.findViewById(R.id.voiceRow)
             val voicePlay: TextView = v.findViewById(R.id.btnVoicePlay)
+            val voiceLabel: TextView = v.findViewById(R.id.voiceLabel)
             val text: TextView = v.findViewById(R.id.msgText)
             val time: TextView = v.findViewById(R.id.msgTime)
+            val rhead: TextView = v.findViewById(R.id.replyHead)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -558,8 +562,18 @@ class AdminChatActivity : AppCompatActivity() {
             if (m.type == "voice" && m.media.isNotBlank()) {
                 h.voiceRow.visibility = View.VISIBLE
                 h.voicePlay.text = if (playingMid == m.media) "⏸" else "▶"
+                /* 🆕 ভয়েসের দৈর্ঘ্য — "🎤 ভয়েস মেসেজ ⏱ 0:12" (পুরনো মেসেজে নেই) */
+                h.voiceLabel.text = if (m.dur > 0)
+                    "🎤 ভয়েস মেসেজ ⏱ ${fmtDur(m.dur)}" else "🎤 ভয়েস মেসেজ"
                 h.voicePlay.setOnClickListener { playVoice(m.media) }
             } else h.voiceRow.visibility = View.GONE
+
+            /* 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন — অ্যাডমিনের উত্তর কোন রিকোয়েস্টের,
+               সেটা মেসেজের উপরেই সোনালি লাইনে বোঝা যাবে ("হঠাৎ কোথা থেকে আসলো" শেষ) */
+            if (m.rh.isNotBlank()) {
+                h.rhead.visibility = View.VISIBLE
+                h.rhead.text = "🎬 আপনার রিকোয়েস্ট মুভির আপডেট — ${m.rh}"
+            } else h.rhead.visibility = View.GONE
 
             /* টেক্সট (লিংক ক্লিকেবল) */
             if (m.text.isNotBlank()) {
@@ -578,10 +592,18 @@ class AdminChatActivity : AppCompatActivity() {
             h.time.text = formatTs(m.ts)
         }
 
+        /* 🆕 ফিক্স-প্যাক: ১২-ঘণ্টার টাইম (বাংলাদেশ রীতি — 15:57-এর বদলে 3:57 PM) */
         private fun formatTs(ts: Long): String {
             if (ts <= 0) return ""
-            return java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            return java.text.SimpleDateFormat("h:mm a", java.util.Locale.US)
                 .format(java.util.Date(ts))
+        }
+
+        /* 🆕 ভয়েস-দৈর্ঘ্য ফরম্যাট — 75 সেকেন্ড = "1:15" */
+        private fun fmtDur(s: Int): String {
+            val m = s / 60
+            val r = s % 60
+            return "$m:" + String.format("%02d", r)
         }
     }
 }

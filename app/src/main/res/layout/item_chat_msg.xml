@@ -7,6 +7,16 @@
     android:paddingTop="3dp"
     android:paddingBottom="3dp">
 
+    <TextView
+        android:id="@+id/replyHead"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="4dp"
+        android:textColor="#FFD666"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/msgBubble"
         android:layout_width="wrap_content"
