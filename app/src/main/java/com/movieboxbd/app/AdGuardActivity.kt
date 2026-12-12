@@ -79,9 +79,19 @@ class AdGuardActivity : AppCompatActivity() {
     private lateinit var wv: WebView
 
     /* 🛡 (v6.6) জীবিত স্ক্রিন-ট্র্যাকিং — Ads.openDirectLink/requestAction এটা দেখে
-       দ্বিতীয় অ্যাড-স্ক্রিন/ডাবল-লিঙ্ক খোলা বন্ধ করে */
+       দ্বিতীয় অ্যাড-স্ক্রিন/ডাবল-লিঙ্ক খোলা বন্ধ করে
+       🛠 বিল্ড-ফিক্স: এক ক্লাসে একটাই companion object হতে পারে — আগে দুটো ছিল
+       (একটা public-এ `live`, আরেকটা private-এ কনস্ট্যান্ট) → "Only one companion object
+       is allowed per class" + "Conflicting declarations" বিল্ড-এরর। এখন দুটোই এক জায়গায়। */
     companion object {
         @Volatile var live: AdGuardActivity? = null
+
+        /* 🆕 v6.6 গেট-কনস্ট্যান্ট */
+        private const val LOAD_TIMEOUT_MS = 15_000L        /* ১০→১৫ সেকেন্ড (অ্যাড-চেইন ধীরগতি প্রচুর) */
+        private const val MAX_ROTATE_ATTEMPTS = 5          /* ৩→৫ চেষ্টা (মালিকের রোটেশন-পুল পুরো ব্যবহার হবে) */
+        private const val RENDER_SETTLE_MS = 1_200L        /* লোড-শেষে একটু স্থির হোক */
+        private const val RENDER_PROGRESS_MIN = 60         /* ৯৫→৬০ (অ্যাড-পেজ অনেক সময় ৬০–৯৫-এ আটকে থাকে) */
+        private const val FINAL_SETTLE_MS = 3_000L         /* লোড-শেষ + রেন্ডার-প্রমাণ + ৩ সেকেন্ড স্থির = ঘড়ি */
     }
 
     /* 🛡 (v6.6) true মানে কাউন্টডাউন এখন চলছে — নতুন লিঙ্ক/স্ক্রিন এখন খোলা যাবে না */
@@ -429,7 +439,9 @@ class AdGuardActivity : AppCompatActivity() {
                 c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 c.setRequestProperty("Accept-Language", "en-US,en;q=0.9,bn;q=0.8")
                 if (hops == 0) {
-                    headers?.get("Referer")?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Referer", it) }
+                    /* 🛠 বিল্ড-ফিক্স: c একটা mutable var — ক্লোজারের ভেতরে smart-cast হয় না,
+                       তাই সেফ-কল (c?.) ব্যবহার — কম্পাইল-এরর "smart cast impossible" বন্ধ */
+                    headers?.get("Referer")?.takeIf { it.isNotBlank() }?.let { c?.setRequestProperty("Referer", it) }
                 }
                 /* 🚫 ইচ্ছাকৃতভাবে X-Requested-With পাঠানো হয় না — এইজন্যই অ্যাড-নেটওয়ার্ক
                    ওয়েবভিউ চিনে অ্যাড আটকে দিত */
@@ -550,11 +562,4 @@ class AdGuardActivity : AppCompatActivity() {
         }
     }
 
-    private companion object {
-        const val LOAD_TIMEOUT_MS = 15_000L        /* 🆕 v6.6: ১০→১৫ সেকেন্ড (অ্যাড-চেইন ধীরগতি প্রচুর) */
-        const val MAX_ROTATE_ATTEMPTS = 5          /* 🆕 v6.6: ৩→৫ চেষ্টা (মালিকের রোটেশন-পুল পুরো ব্যবহার হবে) */
-        const val RENDER_SETTLE_MS = 1_200L        /* লোড-শেষে একটু স্থির হোক */
-        const val RENDER_PROGRESS_MIN = 60         /* 🆕 v6.6: ৯৫→৬০ (অ্যাড-পেজ অনেক সময় ৬০–৯৫-এ আটকে থাকে) */
-        const val FINAL_SETTLE_MS = 3_000L         /* 🆕 v6.6: লোড-শেষ + রেন্ডার-প্রমাণ + ৩ সেকেন্ড স্থির = ঘড়ি */
-    }
 }
