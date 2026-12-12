@@ -432,6 +432,16 @@ class MainActivity : AppCompatActivity() {
                 var seriesAll: List<MovieItem> = emptyList()
                 val tWs = Thread { seriesAll = labelFeed2("Web Series") }
 
+                /* 🔄 v6.3 — সবশেষে এডিট-হওয়া পোস্টগুলো (হোমের "Recently Updated" রো-র উৎস) */
+                var updatedFeed: List<MovieItem> = emptyList()
+                val tUp = Thread {
+                    updatedFeed = try {
+                        BloggerApi.loadUpdated(1).items
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+
                 var english: List<MovieItem> = emptyList()
                 var horror: List<MovieItem> = emptyList()
                 var korean: List<MovieItem> = emptyList()
@@ -445,9 +455,10 @@ class MainActivity : AppCompatActivity() {
                 val tBl = Thread { banglaFeed = labelFeed(Config.BANGLA_MAIN_LABEL) }
                 val tDb = Thread { dubFeed = labelFeed(Config.BANGLA_DUB_QUERY) }
                 tEn.start(); tHo.start(); tKo.start(); tAn.start(); tBl.start(); tDb.start()
-                tWs.start()
+                tWs.start(); tUp.start()
                 tEn.join(8000); tHo.join(8000); tKo.join(8000); tAn.join(8000)
                 tBl.join(8000); tDb.join(8000); tWs.join(8000); tPin.join(8000)
+                tUp.join(8000)
 
                 val heroes = all.filter { !BloggerApi.isAdult(it) }.take(4)   /* 🎬 হিরো — সর্বশেষ ৪টা (এডাল্ট বাদ) */
 
@@ -517,6 +528,18 @@ class MainActivity : AppCompatActivity() {
                 /* 🏠 সেকশন — "Recently Uploaded" এখন র‍্যাঙ্ক-ব্যাজসহ + View All (নতুন ডিজাইন) */
                 val sections = ArrayList<HomeAdapter.Section>()
                 sections.add(HomeAdapter.Section("Recently Uploaded", all.take(10), ranked = true, viewAll = true))
+
+                /* 🔄 (v6.3) "Recently Updated" — পুরনো পোস্টে নতুন এপিসোড/লিংক যোগ হলে
+                   মুভিটা এখানে ওঠে; পোস্টারে ছোট কমলা "আপডেট" ব্যাজও বসে (ব্যাজ-লজিক
+                   HomeAdapter-এর রো-গুলোতে, UpdateTracker.isFresh দিয়ে) */
+                val freshPids = UpdateTracker.freshPids(this)
+                if (freshPids.isNotEmpty()) {
+                    val upd = updatedFeed.filter { it.pid.isNotBlank() && it.pid in freshPids }
+                        .distinctBy { it.pid }.take(10)
+                    if (upd.isNotEmpty()) {
+                        sections.add(HomeAdapter.Section("🔄 Recently Updated", upd))
+                    }
+                }
                 if (series.isNotEmpty()) sections.add(HomeAdapter.Section("Web Series", series, viewAll = true))
                 if (bangla.isNotEmpty()) sections.add(HomeAdapter.Section("🎬 বাংলা মুভি", bangla.take(10), viewAll = true))
                 if (dub.isNotEmpty()) sections.add(HomeAdapter.Section("🎙️ বাংলা ডাব", dub.take(10), viewAll = true))

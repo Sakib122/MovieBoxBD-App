@@ -40,6 +40,10 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
         } catch (_: Exception) {
         }
         try {
+            UpdateTracker.scanAndNotify(applicationContext)   /* 🔄 v6.3: পোস্ট-এডিট → নতুন এপিসোড নোটিফিকেশন */
+        } catch (_: Exception) {
+        }
+        try {
             checkAppUpdate(applicationContext)
         } catch (_: Exception) {
         }

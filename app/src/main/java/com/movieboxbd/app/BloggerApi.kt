@@ -77,6 +77,20 @@ object BloggerApi {
         return page
     }
 
+    /** 🔄 (v6.3) সবশেষে এডিট-হওয়া পোস্টগুলো (orderby=updated) —
+     *  UpdateTracker-এর স্ক্যান আর হোমের "Recently Updated" রো এই ফিড থেকেই চলে।
+     *  পোস্ট এডিট করলে শুধু `updated` বদলায় — তাই পুরনো পোস্টে নতুন এপিসোড
+     *  যোগ করলেও এই ফিডে ওটা সবার আগে চলে আসে। */
+    fun loadUpdated(startIndex: Int): FeedPage {
+        val base = Config.SITE.trimEnd('/')
+        val sb = StringBuilder(base)
+            .append("/feeds/posts/default?alt=json&orderby=updated&max-results=")
+            .append(PAGE_SIZE)
+            .append("&start-index=").append(startIndex)
+        val body = httpGet(sb.toString()) ?: throw IOException("সার্ভারে পৌঁছানো যাচ্ছে না")
+        return parse(body)
+    }
+
     /* ── JSON পার্স ─────────────────────────────────────────── */
 
     private fun parse(body: String): FeedPage {
@@ -96,7 +110,8 @@ object BloggerApi {
         return FeedPage(items, total)
     }
 
-    private fun parseEntry(e: JSONObject): MovieItem? {
+    /* (v6.3) public — UpdateTracker-ও একই পার্সার দিয়ে পোস্ট পড়ে (এডিট-ডিটেকশন) */
+    fun parseEntry(e: JSONObject): MovieItem? {
         val title = scrub(e.optJSONObject("title")?.optString("\$t")?.trim().orEmpty())
         val content = e.optJSONObject("content")?.optString("\$t").orEmpty()
         if (title.isEmpty() || content.isEmpty()) return null

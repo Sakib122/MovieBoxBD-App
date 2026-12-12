@@ -238,6 +238,7 @@ class HomeAdapter(
             val scrim: View = v.findViewById(R.id.smallScrim)
             val badge: TextView = v.findViewById(R.id.smallBadge)
             val rank: TextView = v.findViewById(R.id.pinRank)
+            val upd: TextView = v.findViewById(R.id.updateBadge)   /* 🔄 v6.3 আপডেট-ব্যাজ */
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -262,6 +263,9 @@ class HomeAdapter(
                 h.badge.visibility = View.GONE
                 ImageLoader.load(h.img, m.poster)
             }
+            /* 🔄 (v6.3) পুরনো পোস্টে নতুন এপিসোড যোগ হলে পোস্টারে ছোট কমলা "আপডেট" ব্যাজ */
+            h.upd.visibility =
+                if (UpdateTracker.isFresh(h.itemView.context, m.pid)) View.VISIBLE else View.GONE
             h.itemView.setOnClickListener { onClick(m) }
         }
     }
@@ -278,6 +282,7 @@ class HomeAdapter(
             val scrim: View = v.findViewById(R.id.smallScrim)
             val badge: TextView = v.findViewById(R.id.smallBadge)
             val rank: TextView = v.findViewById(R.id.pinRank)
+            val upd: TextView = v.findViewById(R.id.updateBadge)   /* 🔄 v6.3 আপডেট-ব্যাজ */
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -302,6 +307,9 @@ class HomeAdapter(
                 h.badge.visibility = View.GONE
                 ImageLoader.load(h.img, m.poster)
             }
+            /* 🔄 (v6.3) পুরনো পোস্টে নতুন এপিসোড যোগ হলে পোস্টারে ছোট কমলা "আপডেট" ব্যাজ */
+            h.upd.visibility =
+                if (UpdateTracker.isFresh(h.itemView.context, m.pid)) View.VISIBLE else View.GONE
             h.itemView.setOnClickListener { onClick(m) }
         }
     }
@@ -317,6 +325,7 @@ class HomeAdapter(
             val name: TextView = v.findViewById(R.id.smallName)
             val scrim: View = v.findViewById(R.id.smallScrim)
             val badge: TextView = v.findViewById(R.id.smallBadge)
+            val upd: TextView = v.findViewById(R.id.updateBadge)   /* 🔄 v6.3 আপডেট-ব্যাজ */
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -340,6 +349,9 @@ class HomeAdapter(
                 h.badge.visibility = View.GONE
                 ImageLoader.load(h.img, m.poster)
             }
+            /* 🔄 (v6.3) পুরনো পোস্টে নতুন এপিসোড যোগ হলে পোস্টারে ছোট কমলা "আপডেট" ব্যাজ */
+            h.upd.visibility =
+                if (UpdateTracker.isFresh(h.itemView.context, m.pid)) View.VISIBLE else View.GONE
             h.itemView.setOnClickListener { onClick(m) }
         }
     }
