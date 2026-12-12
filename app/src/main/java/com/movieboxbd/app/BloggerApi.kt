@@ -380,8 +380,18 @@ object BloggerApi {
             c.readTimeout = 20000
             c.requestMethod = "GET"
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) MovieBoxBD/2.0")
+            /* ⚡ v6.7 ফাস্ট-লোড (মালিকের নির্দেশ): gzip চালু — Blogger-ফিড সংকুচিত (৫–১০ গুণ ছোট)
+               আকারে আসে। আগে পুরো JSON (প্রতি পোস্টের পুরো HTML-সহ) আনকম্প্রেসড নামত —
+               ধীর-নেটেই হোম/সার্চ/ডিটেইল সব জায়গায় সময় লাগত। এখন একই ডেটা অনেক দ্রুত আসে। */
+            c.setRequestProperty("Accept-Encoding", "gzip")
             if (c.responseCode !in 200..299) null
-            else c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            else {
+                /* gzip-রেসপন্স নিজেই ডিকম্প্রেস করতে হয় (Accept-Encoding ম্যানুয়ালি সেট করলে) */
+                val ins = if ("gzip".equals(c.contentEncoding, true))
+                    java.util.zip.GZIPInputStream(c.inputStream.buffered())
+                else c.inputStream
+                ins.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }
         } catch (_: Exception) {
             null
         } finally {

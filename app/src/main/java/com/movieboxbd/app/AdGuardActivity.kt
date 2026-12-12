@@ -318,9 +318,12 @@ class AdGuardActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         /* 🆕 (v6.6) ⑤ ওয়েবভিউর Safe Browsing অ্যাড-ডোমেইনকে "বিপজ্জনক সাইট" মেরে লোড আটকে
-           দেয় — মিনি-ব্রাউজারে অফ (অ্যাপ-ডেটা নেই, শুধু অ্যাড-পেজ চলে) */
-        if (Build.VERSION.SDK_INT >= 27) {
-            try { wv.setSafeBrowsingEnabled(false) } catch (_: Exception) { }
+           দেয় — মিনি-ব্রাউজারে অফ (অ্যাপ-ডেটা নেই, শুধু অ্যাড-পেজ চলে)
+           🛠 বিল্ড-ফিক্স (v6.6-fix3): setSafeBrowsingEnabled মেথডটা WebSettings-এর — WebView-এর
+           নয়! ভুল অবজেক্টে ডাকার জন্যই GitHub-বিল্ডে "Unresolved reference:
+           setSafeBrowsingEnabled" এরর আসছিল। এখন wv.settings দিয়ে ডাকা হচ্ছে (API 26+)। */
+        if (Build.VERSION.SDK_INT >= 26) {
+            try { wv.settings.setSafeBrowsingEnabled(false) } catch (_: Exception) { }
         }
 
         wv.webViewClient = object : WebViewClient() {

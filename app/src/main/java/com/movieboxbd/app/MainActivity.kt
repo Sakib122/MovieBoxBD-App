@@ -29,6 +29,8 @@ import androidx.work.WorkManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
@@ -418,58 +420,93 @@ class MainActivity : AppCompatActivity() {
 
     /* ══════════ 🏠 হোম (হিরো + পিন + রো + 🎬💬 অ্যাকশন-বাটন) ══════════ */
 
+    /* ⚡ v6.7 ফাস্ট-লোড (মালিকের নির্দেশ) — হোম-স্ন্যাপশট:
+       শেষ হোম-রেন্ডারের ডেটা JSON ফাইলে জমা থাকে (home_snapshot.json)। অ্যাপ খুললেই
+       নেটওয়ার্কের অপেক্ষা ছাড়া পুরো হোম বসে যায়, তারপর নেপথ্যে ফ্রেশ-ডেটা এনে
+       বদল থাকলে নীরবে আপডেট করে — ইউজার ঢোকার সাথে সাথেই সবকিছু লোড হয়ে থাকে। */
+    private var lastHomeJson: String? = null
+    private val HOME_SNAP_TTL_MS = 24L * 3600 * 1000   /* ২৪ ঘণ্টার মধ্যের স্ন্যাপশটই সাথে-সাথে দেখায় */
+
+    private fun homeSnapFile() = java.io.File(filesDir, "home_snapshot.json")
+
+    private class HomeSnap(
+        val json: String,
+        val fetchedAt: Long,
+        val heroes: List<MovieItem>,
+        val pins: List<MovieItem>,
+        val sections: List<HomeAdapter.Section>,
+        val pool: List<MovieItem>
+    )
+
     private fun loadHome(force: Boolean) {
         if (homeLoaded && !force) return
+        if (!force) {
+            val snap = readHomeSnapshot()
+            if (snap != null) {
+                lastHomeJson = snap.json
+                renderHome(snap.heroes, snap.pins, snap.sections, snap.pool)
+                /* নেপথ্যে ফ্রেশ — বদল থাকলে নীরবে বসবে, স্পিনার/অপেক্ষা নেই */
+                Thread { loadHomeNet(silent = true) }.start()
+                return
+            }
+        }
         homeSpinner.visibility = View.VISIBLE
         homeEmpty.visibility = View.GONE
-        Thread {
-            try {
-                val p1 = BloggerApi.load(null, null, 1)
-                val p2 = try { BloggerApi.load(null, null, 1 + p1.items.size) } catch (_: Exception) { FeedPage(emptyList(), 0) }
-                val all = ArrayList(p1.items)
-                all.addAll(p2.items)
+        Thread { loadHomeNet(silent = false) }.start()
+    }
 
-                var pins: List<Pinned.Pin> = emptyList()
-                val tPin = Thread { pins = Pinned.fetchBlocking(this) }
-                tPin.start()
+    /** ⚡ নেটওয়ার্ক থেকে হোম — silent=true মানে স্ন্যাপশট-দেখানোর পরে চুপিচুপি ফ্রেশ
+        (স্পিনার নেই; ডেটায় আসল বদল থাকলেই শুধু নতুন করে বসে) */
+    private fun loadHomeNet(silent: Boolean) {
+        try {
+            /* ⚡ সব-ফিড এখন আগেই সমান্তরালে শুরু — আগে p1→p2 শেষ হলে তবেই ৯টা ফিড শুরু হতো
+               (দেরি দ্বিগুণ); এখন ৯টা ফিড p1/p2-এর সাথেই চলে, রেন্ডার কয়েক সেকেন্ড আগে হয় */
+            var pins: List<Pinned.Pin> = emptyList()
+            val tPin = Thread { pins = Pinned.fetchBlocking(this) }
+            tPin.start()
 
-                var seriesAll: List<MovieItem> = emptyList()
-                val tWs = Thread { seriesAll = labelFeed2("Web Series") }
+            var seriesAll: List<MovieItem> = emptyList()
+            val tWs = Thread { seriesAll = labelFeed2("Web Series") }
 
-                /* 🔄 v6.3 — সবশেষে এডিট-হওয়া পোস্টগুলো (হোমের "Recently Updated" রো-র উৎস) */
-                var updatedFeed: List<MovieItem> = emptyList()
-                val tUp = Thread {
-                    updatedFeed = try {
-                        BloggerApi.loadUpdated(1).items
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
+            /* 🔄 v6.3 — সবশেষে এডিট-হওয়া পোস্টগুলো (হোমের "Recently Updated" রো-র উৎস) */
+            var updatedFeed: List<MovieItem> = emptyList()
+            val tUp = Thread {
+                updatedFeed = try {
+                    BloggerApi.loadUpdated(1).items
+                } catch (_: Exception) {
+                    emptyList()
                 }
+            }
 
-                var english: List<MovieItem> = emptyList()
-                var horror: List<MovieItem> = emptyList()
-                var korean: List<MovieItem> = emptyList()
-                var anime: List<MovieItem> = emptyList()
-                val tEn = Thread { english = labelFeed("English") }
-                val tHo = Thread { horror = labelFeed("Horror") }
-                val tKo = Thread { korean = labelFeed("Korean") }
-                val tAn = Thread { anime = labelFeed("Anime") }
-                var banglaFeed: List<MovieItem> = emptyList()
-                var dubFeed: List<MovieItem> = emptyList()
-                val tBl = Thread { banglaFeed = labelFeed(Config.BANGLA_MAIN_LABEL) }
-                val tDb = Thread { dubFeed = labelFeed(Config.BANGLA_DUB_QUERY) }
-                tEn.start(); tHo.start(); tKo.start(); tAn.start(); tBl.start(); tDb.start()
-                tWs.start(); tUp.start()
-                tEn.join(8000); tHo.join(8000); tKo.join(8000); tAn.join(8000)
-                tBl.join(8000); tDb.join(8000); tWs.join(8000); tPin.join(8000)
-                tUp.join(8000)
+            var english: List<MovieItem> = emptyList()
+            var horror: List<MovieItem> = emptyList()
+            var korean: List<MovieItem> = emptyList()
+            var anime: List<MovieItem> = emptyList()
+            val tEn = Thread { english = labelFeed("English") }
+            val tHo = Thread { horror = labelFeed("Horror") }
+            val tKo = Thread { korean = labelFeed("Korean") }
+            val tAn = Thread { anime = labelFeed("Anime") }
+            var banglaFeed: List<MovieItem> = emptyList()
+            var dubFeed: List<MovieItem> = emptyList()
+            val tBl = Thread { banglaFeed = labelFeed(Config.BANGLA_MAIN_LABEL) }
+            val tDb = Thread { dubFeed = labelFeed(Config.BANGLA_DUB_QUERY) }
+            tEn.start(); tHo.start(); tKo.start(); tAn.start(); tBl.start(); tDb.start()
+            tWs.start(); tUp.start()
 
-                val heroes = all.filter { !BloggerApi.isAdult(it) }.take(4)   /* 🎬 হিরো — সর্বশেষ ৪টা (এডাল্ট বাদ) */
+            /* মূল লিস্ট — p2-এর স্টার্ট-ইনডেক্স p1-এর সাইজের ওপর নির্ভর করে, তাই এ দুটো
+               একের পর এক (তবে বাকি ফিডগুলোর সাথে সমান্তরালেই চলে) */
+            val p1 = BloggerApi.load(null, null, 1)
+            val p2 = try { BloggerApi.load(null, null, 1 + p1.items.size) } catch (_: Exception) { FeedPage(emptyList(), 0) }
+            val all = ArrayList(p1.items)
+            all.addAll(p2.items)
 
-                /* 🔍 সার্চ-হিন্টের পুল (v6.0.1 — মালিকের নির্দেশ): ৭ দিনের সীমাবদ্ধতা বাদ!
-                   ব্লগের **সব মুভির ভেতর থেকে র‍্যান্ডম** এক পেজ টেনে নেয় —
-                   রিলোড/প্রতিবার হোম-লোডে নতুন জায়গা থেকে, তাই নামগুলো ঘুরতেই থাকে */
-                val pool = ArrayList<MovieItem>()
+            /* 🔍 সার্চ-হিন্টের পুল (v6.0.1 — মালিকের নির্দেশ): ৭ দিনের সীমাবদ্ধতা বাদ!
+               ব্লগের **সব মুভির ভেতর থেকে র‍্যান্ডম** এক পেজ টেনে নেয় —
+               রিলোড/প্রতিবার হোম-লোডে নতুন জায়গা থেকে, তাই নামগুলো ঘুরতেই থাকে
+               ⚡ এই ফেচটাও এখন বাকি ফিডগুলোর সাথে সমান্তরালে (আগে সব-জয়েনের পরে সিরিয়াল
+               চলত — রেন্ডার দেরিতে ফেলত) */
+            val pool = ArrayList<MovieItem>()
+            val tPool = Thread {
                 try {
                     val total = maxOf(p1.total, all.size)
                     if (total > 10) {
@@ -480,7 +517,13 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
                 pool.removeAll { BloggerApi.isAdult(it) }        /* 🔞 সাজেশনে ১৮+ নেই */
-                if (pool.isEmpty()) pool.addAll(all.filter { !BloggerApi.isAdult(it) })
+            }
+            tPool.start()
+
+            tEn.join(8000); tHo.join(8000); tKo.join(8000); tAn.join(8000)
+            tBl.join(8000); tDb.join(8000); tWs.join(8000); tPin.join(8000)
+            tUp.join(8000); tPool.join(8000)
+            val heroes = all.filter { !BloggerApi.isAdult(it) }.take(4)   /* 🎬 হিরো — সর্বশেষ ৪টা (এডাল্ট বাদ) */
 
                 val series = if (seriesAll.size >= 4) seriesAll
                              else all.filter { BloggerApi.isWebSeries(it.title, it.labels) }
@@ -553,28 +596,152 @@ class MainActivity : AppCompatActivity() {
                 if (korean.isNotEmpty()) sections.add(HomeAdapter.Section("Korean Movies", korean.take(10)))
                 if (anime.isNotEmpty()) sections.add(HomeAdapter.Section("Anime", anime.take(10)))
 
-                runOnUiThread {
-                    homeSpinner.visibility = View.GONE
-                    homeLoaded = true
-                    homeAdapter?.pauseHero()
-                    homeAdapter = HomeAdapter(
-                        heroes, pinnedRows, sections,
-                        { openMovie(it) },
-                        { label -> goViewAll(label) }
-                    )
-                    homeList.adapter = homeAdapter
-                    if (all.isEmpty()) homeEmpty.visibility = View.VISIBLE
-                    /* 🔍 সার্চ-বারের অটো-স্লাইড + সার্চ-পেজের সাজেশন — একই র‍্যান্ডম পুল */
-                    setSuggests(pool)
-                    paintSuggests()
+                /* ⚡ v6.7 স্ন্যাপশট সেভ — পরের অ্যাপ-ওপেনে হোম সাথে সাথেই বসবে */
+                val snapJson = buildHomeSnapshotJson(heroes, pinnedRows, sections, pool)
+                try { homeSnapFile().writeText(snapJson) } catch (_: Exception) { }
+
+                if (!silent || snapJson != lastHomeJson) {
+                    runOnUiThread {
+                        lastHomeJson = snapJson
+                        renderHome(heroes, pinnedRows, sections, pool)
+                    }
                 }
             } catch (e: Exception) {
-                runOnUiThread {
-                    homeSpinner.visibility = View.GONE
-                    if (!homeLoaded) homeEmpty.visibility = View.VISIBLE
+                if (!silent) {
+                    runOnUiThread {
+                        homeSpinner.visibility = View.GONE
+                        if (!homeLoaded) homeEmpty.visibility = View.VISIBLE
+                    }
                 }
             }
-        }.start()
+    }
+
+    /* ══════════ ⚡ v6.7 হোম-রেন্ডার + স্ন্যাপশট হেল্পার ══════════ */
+
+    private fun renderHome(
+        heroes: List<MovieItem>,
+        pins: List<MovieItem>,
+        sections: List<HomeAdapter.Section>,
+        pool: List<MovieItem>
+    ) {
+        homeSpinner.visibility = View.GONE
+        homeLoaded = true
+        homeAdapter?.pauseHero()
+        homeAdapter = HomeAdapter(
+            heroes, pins, sections,
+            { openMovie(it) },
+            { label -> goViewAll(label) }
+        )
+        homeList.adapter = homeAdapter
+        if (heroes.isEmpty() && sections.isEmpty()) homeEmpty.visibility = View.VISIBLE
+        else homeEmpty.visibility = View.GONE
+        /* 🔍 সার্চ-বারের অটো-স্লাইড + সার্চ-পেজের সাজেশন — একই র‍্যান্ডম পুল */
+        setSuggests(pool)
+        paintSuggests()
+    }
+
+    /** MovieItem → JSON (লিংকসহ — স্ন্যাপশট-মুভিও ডিটেইল-পেজে পুরো প্লে/ডাউনলোড দেখাক) */
+    private fun miJson(m: MovieItem): JSONObject {
+        val o = JSONObject()
+        o.put("t", m.title)
+        o.put("u", m.permalink)
+        o.put("p", m.poster ?: "")
+        o.put("d", m.date)
+        o.put("id", m.pid)
+        val lb = JSONArray()
+        m.labels.forEach { lb.put(it) }
+        o.put("lb", lb)
+        val lk = JSONArray()
+        for (l in m.links) {
+            val lo = JSONObject()
+            lo.put("n", l.name)
+            lo.put("s", l.streamUrl)
+            lo.put("pg", l.pageUrl)
+            lo.put("tg", l.tgUrl)
+            lk.put(lo)
+        }
+        o.put("lk", lk)
+        return o
+    }
+
+    private fun miFromJson(o: JSONObject): MovieItem {
+        val lb = ArrayList<String>()
+        (o.optJSONArray("lb") ?: JSONArray()).let { a ->
+            for (j in 0 until a.length()) lb.add(a.optString(j))
+        }
+        val lk = ArrayList<MediaLink>()
+        (o.optJSONArray("lk") ?: JSONArray()).let { a ->
+            for (j in 0 until a.length()) {
+                val lo = a.getJSONObject(j)
+                lk.add(MediaLink(lo.optString("n"), lo.optString("s"), lo.optString("pg"), lo.optString("tg")))
+            }
+        }
+        return MovieItem(
+            o.optString("t"), o.optString("u"),
+            o.optString("p").ifEmpty { null }, lb, o.optString("d"), lk, o.optString("id")
+        )
+    }
+
+    private fun miArr(items: List<MovieItem>): JSONArray {
+        val a = JSONArray()
+        items.forEach { a.put(miJson(it)) }
+        return a
+    }
+
+    private fun buildHomeSnapshotJson(
+        heroes: List<MovieItem>,
+        pins: List<MovieItem>,
+        sections: List<HomeAdapter.Section>,
+        pool: List<MovieItem>
+    ): String {
+        val root = JSONObject()
+        root.put("ts", System.currentTimeMillis())
+        root.put("heroes", miArr(heroes))
+        root.put("pins", miArr(pins))
+        root.put("pool", miArr(pool))
+        val secs = JSONArray()
+        for (sec in sections) {
+            val o = JSONObject()
+            o.put("title", sec.title)
+            o.put("ranked", sec.ranked)
+            o.put("viewAll", sec.viewAll)
+            o.put("items", miArr(sec.items))
+            secs.put(o)
+        }
+        root.put("sections", secs)
+        return root.toString()
+    }
+
+    private fun readHomeSnapshot(): HomeSnap? {
+        return try {
+            val f = homeSnapFile()
+            if (!f.exists()) return null
+            val json = f.readText()
+            val root = JSONObject(json)
+            if (System.currentTimeMillis() - root.optLong("ts", 0L) > HOME_SNAP_TTL_MS) return null
+            fun items(name: String): List<MovieItem> {
+                val a = root.optJSONArray(name) ?: JSONArray()
+                val out = ArrayList<MovieItem>(a.length())
+                for (i in 0 until a.length()) out.add(miFromJson(a.getJSONObject(i)))
+                return out
+            }
+            val secs = ArrayList<HomeAdapter.Section>()
+            val sa = root.optJSONArray("sections") ?: JSONArray()
+            for (i in 0 until sa.length()) {
+                val o = sa.getJSONObject(i)
+                val a = o.optJSONArray("items") ?: JSONArray()
+                val its = ArrayList<MovieItem>(a.length())
+                for (j in 0 until a.length()) its.add(miFromJson(a.getJSONObject(j)))
+                if (its.isNotEmpty()) secs.add(HomeAdapter.Section(o.optString("title"), its, o.optBoolean("ranked"), o.optBoolean("viewAll")))
+            }
+            val h = items("heroes")
+            val p = items("pins")
+            val pl = items("pool")
+            if (h.isEmpty() || secs.isEmpty()) null
+            else HomeSnap(json, root.optLong("ts", 0L), h, p, secs, pl)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** "View All →" — Recently Uploaded / বাংলা / হিন্দি রো-র সবগুলো মুভি-গ্রিডে খুলবে */

@@ -1023,19 +1023,28 @@ class DetailActivity : AppCompatActivity() {
         Thread {
             /* 🔑 (v3.6 ফিক্স) Blogger-এর start-index = আইটেম-অফসেট — আগে ভুলে "2" দিলে
                প্রায় একই পেজ দুবার আসত, তাই অনেক পেজে সাধারণ মুভি মাত্র ৩টা থেকে যেত!
-               এখন পেজ-ধরে আনা হয় (1, 1+PAGE_SIZE, 1+2×PAGE_SIZE …) — ৩০টা না হওয়া পর্যন্ত। */
+               ⚡ v6.7 ফাস্ট-লোড (মালিকের নির্দেশ): আগে ৬টা পেজ **একের পর এক** আসত —
+               প্রতি পেজে একটা করে রাউন্ড-ট্রিপ → For You ভরতে অনেক সময় লাগত। এখন সব
+               পেজ একসাথে সমান্তরালে আসে — প্রায় ৬ গুণ দ্রুত, পোস্টারও তখনই ক্যাশে ঢোকে। */
+            val starts = IntArray(6) { 1 + it * BloggerApi.PAGE_SIZE }   /* 1, 21, 41, 61, 81, 101 */
+            val perPage = arrayOfNulls<List<MovieItem>>(starts.size)
+            val ths = starts.mapIndexed { idx, st ->
+                Thread {
+                    perPage[idx] = try {
+                        BloggerApi.load(null, null, st).items
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            ths.forEach { it.start() }
+            ths.forEach { it.join(9000) }
+
             val pool = ArrayList<MovieItem>()
             val seen = HashSet<String>()
-            var start = 1
-            for (page in 1..6) {
-                try {
-                    for (c in BloggerApi.load(null, null, start).items)
-                        if (seen.add(c.title)) pool.add(c)
-                } catch (_: Exception) {
-                }
-                if (pool.size >= 90) break   /* ৩০টা র‍্যান্ডমের জন্য যথেষ্ট পুল */
-                start += BloggerApi.PAGE_SIZE
-                if (start > 120) break   /* সেফটি লিমিট */
+            for (lst in perPage) {
+                val ls = lst ?: continue
+                for (c in ls) if (seen.add(c.title)) pool.add(c)
             }
             fyCache = pool
             fyTs = System.currentTimeMillis()
