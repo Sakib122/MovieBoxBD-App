@@ -14,6 +14,12 @@ android {
         minSdk 21
         targetSdk 34
         /* 🏷️ ভার্সন — GitHub Actions এ "Run workflow"-তে ইনপুট দিলে সেটাই ব্যবহার হয়
+           ⚡ v7.1 (code 41) — অ্যাড Chrome-Clone Instant:
+           • ⏱ ক্লিকেই ঘড়ি — লোডিং-গেট নেই; সেকেন্ড ডাইরেক্ট শুরু (v7.0 নোট:
+             লোডিং-মোডিং দরকার নেই — মালিকের নির্দেশ)
+           • 🕵 Chrome-Clone শিম — window.chrome/plugins/WebGL/webdriver ক্রোমের হুবহূ
+           • 🌐 সবসময় ক্লিন-প্রক্সি; 🧼 স্ক্রিন-খোলায় একবার ফ্রেশ-পরিচয়
+           • 🔄 সিমপল রোটেশন (v7.0-ের নোট দুই-ধাপ লোডার বাদ)
            ⚡ v7.0 (code 40) — পুরনো সিস্টেমের প্লেয়ার + অ্যাড Always-Render (মালিকের নির্দেশ):
            • 🎬 প্লেয়ার (পুরনো সিস্টেমের মতো) — ফুলস্ক্রিন থেকে ব্যাক/নিচে-টানলে ভিডিও
              ডিটেইল-পেজের ইনলাইন মিনি-প্লেয়ারে ফিরে চলে (ফ্লোটিং উইন্ডো বাদ);
@@ -27,8 +33,8 @@ android {
              অ্যাড-গণনা নতুন করে (onAppColdStart); রিফ্রেশে আগের মতোই রিসেট
            • ☁️ প্যানেল-সেভ অ্যাপে আরও দ্রুত — কনফিগ-ফেচ থ্রটল ৫ মিনিট → ৯০ সেকেন্ড
            • 📺 Android TV — LEANBACK লঞ্চার + টাচস্ক্রিন-ঐচ্ছিক */
-        versionCode = (project.findProperty("appVersionCode") ?: "40").toString().toInteger()
-        versionName = (project.findProperty("appVersionName") ?: "7.0").toString()
+        versionCode = (project.findProperty("appVersionCode") ?: "41").toString().toInteger()
+        versionName = (project.findProperty("appVersionName") ?: "7.1").toString()
     }
 
     /* 🔐 স্থায়ী সাইনিং — আগে প্রতি বিল্ডে এলোমেলো ডিবাগ-কি লাগত, তাই
