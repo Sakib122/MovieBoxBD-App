@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🚀 (v7.3) AdGuard-স্ক্রিনের "আবার খুলুন" বাটন — ব্র্যান্ড-পার্পল রাউন্ডেড -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#6C3BF5" />
+    <corners android:radius="26dp" />
+</shape>
