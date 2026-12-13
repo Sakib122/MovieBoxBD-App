@@ -135,6 +135,53 @@
             android:textStyle="bold" />
     </FrameLayout>
 
+    <!-- ════ 📣 নোটিশ-বার (v7.2) — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক; ট্যাপ করলে লিঙ্ক খোলে ════ -->
+    <LinearLayout
+        android:id="@+id/noticeBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_notice_card"
+        android:foreground="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="9dp"
+        android:visibility="gone">
+
+        <View
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:background="@drawable/bg_notice_dot" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="📢 NOTICE"
+            android:textColor="#22D3EE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/noticeText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:ellipsize="marquee"
+            android:fontFamily="sans-serif-medium"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:singleLine="true"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <!-- ════ 🧭 নেভ-চিপস: Home · Movies · Web Series · 🔞 18+ (ওয়েবসাইটের জায়গায়) ════ -->
     <HorizontalScrollView
         android:layout_width="match_parent"
