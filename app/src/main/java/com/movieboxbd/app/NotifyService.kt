@@ -22,7 +22,9 @@ import androidx.core.content.ContextCompat
  * বা 'হয়ে-গেছে' রিকোয়েস্টের নোটিফিকেশন ঘণ্টার পর ঘণ্টা দেরিতে যেত। মালিকের
  * নির্দেশ: **সাথে সাথে পপআপ নোটিফিকেশন যাবে।**
  *
- * এই সার্ভিস চুপচাপ ~১০ সেকেন্ড পরপর একটাই ছোট পোল দেয়:
+ * এই সার্ভিস চুপচাপ পোল দেয় — 🛡 (v6.9) ব্যাকএন্ড (কোয়েবের) চাপ বাঁচাতে অ্যাডাপটিভ:
+ *   অ্যাপ সামনে (ইউজার দেখছে) → ১৫ সেকেন্ড পরপর (সাথে সাথে নোটিফিকেশন)
+ *   অ্যাপ পেছনে (ইউজার অন্য কাজ করছে) → ২ মিনিট পরপর (চাপ ~৯০% কম)
  *   GET /api/notify/poll?name=X&after_chat=ts&after_req=ts
  *  ① অ্যাডমিনের আনরিড মেসেজ → "💬 নাম, অ্যাডমিন আপনাকে মেসেজ দিয়েছে" (ট্যাপে চ্যাট)
  *  ② রিকোয়েস্ট 'done' → "🎬 নাম, আপনার মুভি চলে এসেছে!" (পোস্টারসহ, ট্যাপে মুভিতে)
@@ -41,7 +43,10 @@ class NotifyService : android.app.Service() {
     private val pollLoop = object : Runnable {
         override fun run() {
             pollOnce()
-            ui.postDelayed(this, POLL_MS)
+            /* 🛡 (v6.9) অ্যাডাপটিভ পোল — অ্যাপ সামনে থাকলে ১৫সে, পেছনে থাকলে ২ মিনিট:
+               হাজার-হাজার ইউজারের ফোন থেকে আর কোনোদিন ব্যাকএন্ড ভরা যাবে না,
+               তবুও নোটিফিকেশন ইনস্ট্যান্ট-জাতীয় অনুভূতি অক্ষত (ইউজার অ্যাপ চালালেই দ্রুত) */
+            ui.postDelayed(this, if (MBXApp.appForeground) POLL_FOREGROUND_MS else POLL_BACKGROUND_MS)
         }
     }
 
@@ -323,7 +328,9 @@ class NotifyService : android.app.Service() {
     }
 
     companion object {
-        private const val POLL_MS = 10_000L
+        /* 🛡 (v6.9) অ্যাডাপটিভ পোল-ইন্টারভাল (MBXApp.appForeground দেখে বাছে) */
+        private const val POLL_FOREGROUND_MS = 15_000L
+        private const val POLL_BACKGROUND_MS = 120_000L
 
         /** অ্যাপ খুললেই সার্ভিস নিশ্চিত চালু (MBXApp + MainActivity থেকে ডাকা হয়) */
         fun start(ctx: Context) {

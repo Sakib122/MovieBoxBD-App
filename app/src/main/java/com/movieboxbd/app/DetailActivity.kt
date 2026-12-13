@@ -97,10 +97,13 @@ class DetailActivity : AppCompatActivity() {
         fun alive(): Boolean = instance?.let { !it.isFinishing && !it.isDestroyed } == true
 
         /* 🆕 (v6.6) নতুন ডিটেইল-পেজে প্লে শুরুর আগে আগের ডিটেইলের মিনি থাকলে বন্ধ —
-           পুরনো পেজ ব্যাকস্ট্যাকে বসে থাকলেও তার মিনি-প্লেয়ার চলতেই থাকত */
+           পুরনো পেজ ব্যাকস্ট্যাকে বসে থাকলেও তার মিনি-প্লেয়ার চলতেই থাকত
+           🛠 (v6.9 ফ্রিজ-ফিক্স) হস্তান্তর হয়ে গেলে (handedOut) ছুঁয়ে দেখা নয় —
+           ফুলস্ক্রিন প্লেয়ার এইমাত্র ওই প্লেয়ার গ্রহণ করেছে; রিলিজ করলেই
+           ফুলস্ক্রিন কালো/ফ্রিজ হয়ে যেত (আসল বাগটাই ছিল এটা!) */
         fun stopOtherMinis(except: DetailActivity?) {
             val o = instance ?: return
-            if (o !== except && !o.isFinishing) o.stopMiniInternal()
+            if (o !== except && !o.isFinishing && !o.handedOut) o.stopMiniInternal()
         }
     }
 
@@ -109,13 +112,14 @@ class DetailActivity : AppCompatActivity() {
     private val ui = Handler(Looper.getMainLooper())
     /* 🛡 (v6.6) গেট-সতর্কবার্তার ডায়ালগ — onResume প্রতিবারে নতুন ডায়ালগ বসে যাওয়া বন্ধ */
     private var gateDlg: androidx.appcompat.app.AlertDialog? = null
-    /* 📊 (v4.0) মিনি-প্লেয়ারের হার্টবিট — কোন ফোন কোন মুভি/EP দেখছে প্যানেলে লাইভ যাবে */
+    /* 📊 (v4.0) মিনি-প্লেয়ারের হার্টবিট — কোন ফোন কোন মুভি/EP দেখছে প্যানেলে লাইভ যাবে
+       🛡 (v6.9) ব্যাকএন্ড-চাপ কমাতে ৪৫→৬০ সেকেন্ড পরপর */
     private val watchTick = object : Runnable {
         override fun run() {
             try {
                 if (player?.isPlaying == true) Stats.watch(this@DetailActivity, playingName)
             } catch (_: Exception) {}
-            ui.postDelayed(this, 45000L)
+            ui.postDelayed(this, 60000L)
         }
     }
     private var sheet: BottomSheetDialog? = null
@@ -713,6 +717,11 @@ class DetailActivity : AppCompatActivity() {
         hfPos = -1L            /* সিমলেস পথে সিক লাগে না — চলমান পজিশনই থাকবে */
         handedOut = true
         hfPlayer = p
+        /* 🛠 (v6.9) ফ্রিজ-ফিক্সের মূল লাইন — প্লেয়ারটা এখন ফুলস্ক্রিনের হাতে, মিনির
+           নিজের হাতে নেই: নইলে PlayerActivity.onCreate-এর stopOtherMinis(null)
+           ঠিক এই হস্তান্তর-করা প্লেয়ারটাই release() করে দিত → ফুলস্ক্রিনে কালো
+           ফ্রিজ-স্ক্রিন, কিছুতেই কিছু হতো না (মালিকের রিপোর্ট-করা বাগের মূল কারণ!) */
+        player = null
         pv.player = null       /* শুধু ভিউ খুলে নেই — প্লেয়ার প্লে করতেই থাকে */
         try {
             /* 📚 এপিসোড-ক্রম — ছোট→বড় (পুরো সিজন শেষে) */
@@ -731,6 +740,7 @@ class DetailActivity : AppCompatActivity() {
             /* ফুলস্ক্রিন খুলতে না পারলে প্লেয়ার মিনিতেই ফিরে বসে */
             handedOut = false
             hfPlayer = null
+            player = p
             pv.player = p
         }
     }
@@ -816,6 +826,14 @@ class DetailActivity : AppCompatActivity() {
             /* ⭐ (v3.9) ফুলস্ক্রিনে এপিসোড বদলে ফিরলে চিপের সবুজ মার্ক নতুন EP-তে
                সরে যাবে — আগে 129-এই থেমে যেত, অথচ প্লে হচ্ছিল 133! */
             refreshPlayingMark()
+        } else if (handedOut && player == null) {
+            /* 🪟 (v6.9) মিনি-উইন্ডো → ফুলস্ক্রিন → হস্তান্তর-প্লেয়ার হোমের মিনি-উইন্ডোতে
+               গিয়ে বসল (FloatPlayer.restoreToWindow) — এই পেজের স্টেল ভিডিও-বাক্স নতুন
+               করে সাজাও (কালো খালি বাক্স নয়) */
+            handedOut = false
+            pv.visibility = View.GONE
+            posterCover.visibility = View.VISIBLE
+            miniCtrl.visibility = View.GONE
         }
 
         /* 🎬 ফুলস্ক্রিন থেকে ফিরে এলে ওখানকার পজিশন থেকেই মিনি চলবে (v3.5 —

@@ -125,13 +125,14 @@ class PlayerActivity : AppCompatActivity() {
     private var deviceDialog: AlertDialog? = null
     private var deviceNotSupportedShown = false
     /* 📊 (v4.0) প্লে চলাকালীন হার্টবিট — প্যানেলের "▶️ এখন যা দেখা হচ্ছে" বক্স এটা দিয়েই জানে
-       কোন ফোন কোন মুভি কত কোয়ালিটিতে দেখছে (পজ করলে হার্টবিট বন্ধ → ২ মিনিট পর বক্স থেকে বাদ) */
+       কোন ফোন কোন মুভি কত কোয়ালিটিতে দেখছে (পজ করলে হার্টবিট বন্ধ → ২ মিনিট পর বক্স থেকে বাদ)
+       🛡 (v6.9) ব্যাকএন্ড-চাপ কমাতে ৪৫→৬০ সেকেন্ড পরপর */
     private val watchTick = object : Runnable {
         override fun run() {
             try {
                 if (player?.isPlaying == true) Stats.watch(this@PlayerActivity, statLabel())
             } catch (_: Exception) {}
-            ui.postDelayed(this, 45000L)
+            ui.postDelayed(this, 60000L)
         }
     }
     /* 🎬 (v3.7) মিনি-প্লেয়ারের চলমান ExoPlayer গ্রহণ করা হলে true — সিমলেস, কোনো রিলোড নেই */
@@ -207,6 +208,10 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        /* 🚀 (v6.9 মালিকের নির্দেশ) ফুলস্ক্রিন = লঞ্চপ্যাড — খুললেই সাথে সাথে ল্যান্ডস্কেপে
+           ঘুরে যায় (আগে ভিডিও-সাইজ আসা পর্যন্ত পোর্ট্রেটে ঝুলে থাকত)।
+           পোর্ট্রেট ভিডিও হলে onVideoSizeChanged আবার ঠিক করে নেবে। */
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         hideSystemBars()
         setContentView(R.layout.activity_player)
 
@@ -748,10 +753,11 @@ class PlayerActivity : AppCompatActivity() {
         if (isFinishing && adopted && !handedOff) handBackToMini()
     }
 
-    /* 🪟 (v6.1) ফুলস্ক্রিন থেকে ব্যাক → হোম/ডিটেইলের নিচে মিনি-বার:
-       চলমান ExoPlayer-টাই FloatPlayer-এর বারে চলে যায় (রি-বাফার নেই, পজিশন হুবহু);
-       বারে ⏸/▶ ✕ আর প্রগ্রেস আছে, বারে ট্যাপ করলে ফুলস্ক্রিনে ফিরে আসে।
-       আগে ব্যাক দিলে ভিডিও বন্ধ হয়ে যেত — এখন চলতেই থাকে। */
+    /* 🪟 (v6.9) ফুলস্ক্রিন থেকে ব্যাক → স্ক্রিনের নিচে ছোট মিনি-উইন্ডো (মালিকের নতুন সংজ্ঞা):
+       চলমান ExoPlayer-টাই FloatPlayer-এর মিনি-উইন্ডোতে চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু);
+       উইন্ডোতে ⏸/▶ দুই বাটন + ✕ আছে, উইন্ডোতে ট্যাপ করলে ফুলস্ক্রিনে ফিরে আসে,
+       আর ইউজার স্বাভাবিকভাবেই স্ক্রল দিয়ে অন্য মুভি ব্রাউজ করতে পারে।
+       (আগের পাতলা হাই-বার সম্পূর্ণ বাদ — এখন ছোট ভিডিও-উইন্ডোই মিনি-প্লেয়ার) */
     private fun handOffToBar() {
         val p = player
         if (p == null) {
@@ -759,7 +765,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         handedOff = true
-        FloatPlayer.barFromPlayer(this, p, url, title, movieName)
+        FloatPlayer.miniFromPlayer(this, p, url, title, movieName)
         player = null
         pv.player = null
         finish()
@@ -1345,12 +1351,13 @@ class PlayerActivity : AppCompatActivity() {
                         hideHintSoon()
                     } else if (mode == 0) {
                         endHold()
-                        /* ⬇ নিচে টানলে ইউটিউবের মতো মিনি-প্লেয়ারে নামে —
-                           ডিটেইল-পেজের মিনি-প্লেয়ার এখানকার পজিশন থেকেই চলবে */
+                        /* ⬇ নিচে টানলে ইউটিউবের মতো মিনি-উইন্ডোতে নামে (v6.9 ফিক্স —
+                           আগে এখানে ভিডিও বন্ধ হয়ে যেত!):
+                           মিনি-উইন্ডো এখানকার পজিশন থেকেই চলতে থাকে */
                         val dy = ev.y - downY
                         if (dy > dp(110) && abs(dy) > abs(ev.x - downX)) {
                             ui.removeCallbacks(pendingTap)
-                            finish()
+                            handOffToBar()
                             return@setOnTouchListener true
                         }
                         /* ⚡ ট্যাপ/ডাবল-ট্যাপ */

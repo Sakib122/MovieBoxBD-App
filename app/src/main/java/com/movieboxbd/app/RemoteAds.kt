@@ -72,10 +72,18 @@ object RemoteAds {
         }
     }
 
-    /* ── ব্যাকগ্রাউন্ড থ্রেডে প্যানেল থেকে টাটকা সেটিং — সফল হলে মেমোরি+ক্যাশ দুটোতেই বসে ── */
+    /* ── ব্যাকগ্রাউন্ড থ্রেডে প্যানেল থেকে টাটকা সেটিং — সফল হলে মেমোরি+ক্যাশ দুটোতেই বসে ──
+       🛡 (v6.9) ব্যাকএন্ড-চাপ বাঁচাতে থ্রটল — সর্বশেষ ফেচের ৫ মিনিটের ভেতরে আর ফেচ নয়:
+       আগে হোমের প্রতি onResume-এই একটা করে রিকোয়েস্ট যেত (বারবার হোমে ফিরলে ঝড়ঝড়
+       রিকোয়েস্ট) — এখন হাজার ইউজার হলেও কনফিগ-ফেচ নেটওয়ার্ক-লোড নগণ্য */
+    @Volatile private var lastFetchTs = 0L
+
     fun refreshAsync(ctx: Context) {
         val api = Config.ADMIN_API.trimEnd('/')
         if (api.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - lastFetchTs < 5 * 60_000L) return
+        lastFetchTs = now
         Thread {
             var c: HttpURLConnection? = null
             try {

@@ -1007,6 +1007,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         FloatPlayer.reattach(this)
+        /* 🪟 (v6.9) মিনি-উইন্ডো → ফুলস্ক্রিন → ব্যাক দিয়ে হোমে ফিরে এলে — হস্তান্তর-করা
+           প্লেয়ার হোমেই মিনি-উইন্ডো হয়ে বসে (অদৃশ্য-অডিও জম্বি বন্ধ);
+           ডিটেইল-পেজের ব্যাক হলে ডিটেইলের onResume আগেই নিয়ে নেয় — এখানে তখন কিছু হয় না */
+        FloatPlayer.restoreToWindow(this)
         Stats.beat(this)
         beatUi.removeCallbacks(beatTick)
         beatUi.postDelayed(beatTick, 60_000L)

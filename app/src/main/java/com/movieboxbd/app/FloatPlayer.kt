@@ -6,10 +6,12 @@ import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -33,13 +35,16 @@ import androidx.media3.ui.PlayerView
 import kotlin.math.abs
 
 /**
- * 🪟 ভাসমান পপআপ-প্লেয়ার (রেফারেন্স-অ্যাপের মতো — v3.3) + 🪟 মিনি-বার (v6.1):
- *  — মিনি-প্লেয়ারের ⧉ বাটনে (বা ভিডিওতে নিচে টানলে) ভিডিও ছোট ভাসমান উইন্ডো হয়ে যায়
- *  — 🆕 (v6.1) ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক দিলে স্ক্রিনের নিচে **মিনি-বার** — ভিডিও
- *    চলতেই থাকে (রি-বাফার নেই); বারে ⏸/▶ ✕ + লাল প্রগ্রেস, ট্যাপ করলে ফুলস্ক্রিনে ফেরা
- *  — স্ক্রিনের যেকোনো জায়গায় আঙুল দিয়ে টেনে সরানো যায় (পপআপ)
- *  — হোম / সার্চ / ১৮+ — অ্যাপের যে পেজে ইউজার যাবে, পপআপ/মিনি-বার সেখানেই ভেসে থাকবে
- *  — একই ExoPlayer ইনস্ট্যান্স চলতে থাকে, তাই ভাসালেও রি-বাফার হয় না
+ * 🪟 মিনি-প্লেয়ার (v6.9 — মালিকের নতুন সংজ্ঞা, স্ক্রিনের নিচে ছোট ভিডিও-উইন্ডো):
+ *  — 🆕 ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক/নিচে-টানলে স্ক্রিনের নিচে-ডানে **ছোট ভিডিও-উইন্ডো**
+ *    খুলে যায় — মুভিটা ওখানেই চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু)
+ *  — উইন্ডোতে ⏸/▶ দুই বাটন + ✕ (বন্ধ) + লাল প্রগ্রেস-লাইন; ভিডিওতে ট্যাপ = ফুলস্ক্রিনে ফেরা
+ *  — ইউজার স্বাভাবিকভাবেই পেজ স্ক্রল দিয়ে অন্য মুভি ব্রাউজ করতে পারে — উইন্ডো ভেসে থাকে,
+ *    উইন্ডোর বাইরের টাচ পেজেই যায়; হোম / সার্চ / ১৮+ — যে পেজে যাবে সেখানেই ভেসে থাকে
+ *  — 🆕 (v6.9) পুরনো পাতলা মিনি-বার সম্পূর্ণ বাদ — ওটা ছিল ভিডিও ছাড়া লম্বা প্রস্থের স্ট্রিপ;
+ *    এখন ছোট ভিডিও-উইন্ডো (টেক্সচার-ভিউ — যেকোনো উইন্ডোতে নিশ্চিত রেন্ডার)
+ *  — 🎬 ডিটেইল-পেজের নিচে-টানা ⧉ পপআপ-প্লেয়ারও আগের মতোই আছে (টেনে সরানো যায়)
+ *  — একই ExoPlayer ইনস্ট্যান্স চলতে থাকে, তাই হস্তান্তরে রি-বাফার হয় না
  */
 object FloatPlayer {
 
@@ -50,9 +55,9 @@ object FloatPlayer {
     private var audioPick = -1
     private var speedNow = 1f
 
-    /* 🆕 (v6.1) দুই লুক — false = ভাসমান পপআপ (টেনে সরানো যায়),
-       true = স্ক্রিনের নিচের পুরো-প্রস্থ মিনি-বার */
-    private var barMode = false
+    /* দুই লুক — false = ভাসমান পপআপ (টেনে সরানো যায়),
+       true = স্ক্রিনের নিচে-ডানে ছোট মিনি-উইন্ডো (v6.9) */
+    private var miniMode = false
 
     private var host: Activity? = null
     private var wm: WindowManager? = null
@@ -61,7 +66,7 @@ object FloatPlayer {
     private var fBtnPlay: ImageButton? = null
     private var fTopRow: LinearLayout? = null
     private var fBottomRow: LinearLayout? = null
-    private var fProgress: ProgressBar? = null   /* 🪟 (v6.1) মিনি-বারের লাল প্রগ্রেস-লাইন */
+    private var fProgress: ProgressBar? = null   /* মিনি-উইন্ডোর লাল প্রগ্রেস-লাইন */
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -82,7 +87,7 @@ object FloatPlayer {
         "ne" to "Nepali", "nep" to "Nepali"
     )
 
-    /** পপআপ এখন ভাসছে কি না */
+    /** পপআপ/মিনি এখন ভাসছে কি না */
     val isActive: Boolean get() = player != null
 
     private val tick = object : Runnable {
@@ -90,7 +95,7 @@ object FloatPlayer {
             fBtnPlay?.setImageResource(
                 if (player?.isPlaying == true) R.drawable.ic_pause else R.drawable.ic_play
             )
-            /* 🪟 (v6.1) মিনি-বারের লাল প্রগ্রেস-লাইন */
+            /* মিনি-উইন্ডোর লাল প্রগ্রেস-লাইন */
             fProgress?.let { pb ->
                 val p = player
                 val dur = p?.duration ?: 0L
@@ -102,7 +107,7 @@ object FloatPlayer {
         }
     }
 
-    /** 🪟 মিনি-প্লেয়ার থেকে চলমান প্লেয়ারটাই পপআপে নিয়ে আসা (রি-বাফার ছাড়াই) */
+    /** 🎬 মিনি-প্লেয়ার থেকে চলমান প্লেয়ারটাই পপআপে নিয়ে আসা (রি-বাফার ছাড়াই) */
     fun floatFromDetail(act: DetailActivity, src: ExoPlayer, u: String, n: String, title: String) {
         stopIfActive()
         url = u
@@ -111,7 +116,7 @@ object FloatPlayer {
         audioPick = -1
         speedNow = 1f
         player = src
-        barMode = false
+        miniMode = false
         src.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) ui.post { close() }
@@ -127,10 +132,10 @@ object FloatPlayer {
         ui.post(tick)
     }
 
-    /* 🪟 (v6.1) ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক — চলমান ExoPlayer-ই স্ক্রিনের নিচের
-       মিনি-বারে চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু); বারে ট্যাপ = ফুলস্ক্রিনে ফেরা,
-       ⏸/▶ দিয়ে থামানো-চালানো, ✕ দিয়ে বন্ধ, লাল লাইনে কতটা হয়েছে দেখা যায় */
-    fun barFromPlayer(act: Activity, src: ExoPlayer, u: String, n: String, t: String) {
+    /* 🪟 (v6.9) ফুলস্ক্রিন প্লেয়ার থেকে ব্যাক — চলমান ExoPlayer-ই স্ক্রিনের নিচে-ডানে
+       ছোট ভিডিও-উইন্ডোতে চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু); উইন্ডোতে ট্যাপ =
+       ফুলস্ক্রিনে ফেরা, ⏸/▶ দিয়ে থামানো-চালানো, ✕ দিয়ে বন্ধ, লাল লাইনে কতটা হয়েছে দেখা যায় */
+    fun miniFromPlayer(act: Activity, src: ExoPlayer, u: String, n: String, t: String) {
         stopIfActive()
         url = u
         name = n
@@ -138,14 +143,14 @@ object FloatPlayer {
         audioPick = -1
         speedNow = 1f
         player = src
-        barMode = true
+        miniMode = true
         src.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) ui.post { close() }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Toast.makeText(act.applicationContext, "মিনি-বারে সমস্যা — বন্ধ করা হলো", Toast.LENGTH_SHORT).show()
+                Toast.makeText(act.applicationContext, "মিনি-প্লেয়ারে সমস্যা — বন্ধ করা হলো", Toast.LENGTH_SHORT).show()
                 ui.post { close() }
             }
         })
@@ -154,11 +159,29 @@ object FloatPlayer {
         ui.post(tick)
     }
 
-    /** 🏠 ইউজার যে পেজে আসলে পপআপটা সেখানে এসে বসে (পজিশন মনে থাকে) */
+    /** 🏠 ইউজার যে পেজে আসলে পপআপ/মিনিটা সেখানে এসে বসে (পজিশন মনে থাকে) */
     fun reattach(act: Activity) {
         if (player == null) return
         if (host === act && view != null) return
         attach(act)
+    }
+
+    /** 🪟 (v6.9) মিনি-উইন্ডো → ফুলস্ক্রিন → ব্যাক দিয়ে হোম/অন্য পেজে ফিরে এলে —
+     *  হস্তান্তর-করা প্লেয়ারটা ডিটেইল-পেজ খুললে সেখানে মিনি হবে; না খুললে অদৃশ্য
+     *  অডিও-জম্বি হয়ে ঝুলে থাকত। এখন হোস্ট-পেজেই মিনি-উইন্ডো হয়ে বসে যায়।
+     *  (ডিটেইল-পেজের onResume আগে নিয়ে থাকলে এখানে কিছুই করার নেই।) */
+    fun restoreToWindow(act: Activity) {
+        if (player != null) return
+        val p = DetailActivity.hfPlayer ?: return
+        val u = DetailActivity.hfUrl
+        val n = DetailActivity.hfName
+        val t = DetailActivity.hfMovie
+        if (u.isBlank()) return
+        DetailActivity.hfPlayer = null
+        DetailActivity.hfUrl = ""
+        DetailActivity.hfName = ""
+        DetailActivity.hfMovie = ""
+        miniFromPlayer(act, p, u, n, t)
     }
 
     /** হোস্ট-পেজ বন্ধ হলে: অ্যাপের ভেতরে সুইচ হলে পরের পেজ সামলা নেবে,
@@ -169,19 +192,19 @@ object FloatPlayer {
         if (act.isFinishing) release()
     }
 
-    /** ✕ — পপআপ বন্ধ + প্লেয়ার বন্ধ */
+    /** ✕ — পপআপ/মিনি বন্ধ + প্লেয়ার বন্ধ */
     fun close() {
         release()
         detach()
     }
 
-    /** ডিটেইল/অন্য প্লেয়ার নতুন করে চালু করার আগে পপআপ থাকলে থামাও */
+    /** ডিটেইল/অন্য প্লেয়ার নতুন করে চালু করার আগে পপআপ/মিনি থাকলে থামাও */
     fun stopIfActive() {
         if (player != null) close()
     }
 
-    /** ⛶ — ফুলস্ক্রিন প্লেয়ারে পাঠানো — 🎬 (v4.2) এখন সিমলেস অ্যাডপ্ট:
-        পপআপের চলমান ExoPlayer-ই ফুলস্ক্রিনে যায় — নতুন করে লোড/বাফার হয় না,
+    /** ⛶ — ফুলস্ক্রিন প্লেয়ারে পাঠানো — সিমলেস অ্যাডপ্ট:
+        মিনি/পপআপের চলমান ExoPlayer-ই ফুলস্ক্রিনে যায় — নতুন করে লোড/বাফার হয় না,
         পজিশন হুবহু থাকে (মিনি→ফুলস্ক্রিনের v3.7 পথের মতোই) */
     fun expand(act: Activity) {
         val p = player ?: return
@@ -190,11 +213,11 @@ object FloatPlayer {
         val t = movieTitle
         detach()
         try {
-            /* প্লেয়ারটা ফুলস্ক্রিনের হাতে দিয়ে দাও — পপআপ নিজে আর ভাঙবে না */
+            /* প্লেয়ারটা ফুলস্ক্রিনের হাতে দিয়ে দাও — মিনি নিজে আর ভাঙবে না */
             DetailActivity.hfMovie = t
             DetailActivity.hfUrl = u
             DetailActivity.hfName = n
-            DetailActivity.hfPos = -1L      /* চলমান পজিশনই থাকবে — সিক দরকার নেই */
+            DetailActivity.hfPos = -1L      /* চলমান পজিশনই থাকবে — সিক লাগে না */
             DetailActivity.hfPlayer = p
             val i = Intent(act, PlayerActivity::class.java)
             i.putExtra("url", u)
@@ -207,9 +230,10 @@ object FloatPlayer {
             url = ""
             name = ""
         } catch (_: Exception) {
-            /* খুলতে না পারলে প্লেয়ার পপআপেই ফিরে বসে */
+            /* খুলতে না পারলে প্লেয়ার মিনিতেই ফিরে বসে (অদৃশ্য জম্বি নয়) */
             DetailActivity.hfPlayer = null
             DetailActivity.hfPos = -1L
+            try { attach(act) } catch (_: Exception) { close() }
         }
     }
 
@@ -244,19 +268,18 @@ object FloatPlayer {
         val v = buildView(act)
         val d = act.resources.displayMetrics.density
         val l = WindowManager.LayoutParams(
-            if (barMode) WindowManager.LayoutParams.MATCH_PARENT
-            else WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (miniMode) (214 * d).toInt() else WindowManager.LayoutParams.WRAP_CONTENT,
+            if (miniMode) (132 * d).toInt() else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
         l.token = act.window.decorView.windowToken
-        if (barMode) {
-            /* 🪟 মিনি-বার — স্ক্রিনের একদম নিচেই পুরো প্রস্থজুড়ে */
-            l.gravity = Gravity.BOTTOM or Gravity.START
-            l.x = 0
-            l.y = 0
+        if (miniMode) {
+            /* 🪟 মিনি-উইন্ডো — স্ক্রিনের নিচে-ডানে, নেভিগেশন-বারের ঠিক উপরে */
+            l.gravity = Gravity.BOTTOM or Gravity.END
+            l.x = (10 * d).toInt()
+            l.y = (10 * d).toInt() + navInset(act)
         } else {
             l.gravity = Gravity.TOP or Gravity.START
             if (lp == null) {
@@ -279,81 +302,80 @@ object FloatPlayer {
             view = null
             wm = null
             host = null
+            /* 🛠 (v6.9) অ্যাটাচ ব্যর্থ = প্লেয়ারও বন্ধ — অদৃশ্য অডিও-জম্বি কখনো নয় */
+            close()
         }
     }
 
-    /* ── দুই লুক: পপআপ (টেনে সরানো যায়) বা নিচের মিনি-বার (v6.1) ── */
-    private fun buildView(act: Activity): FrameLayout =
-        if (barMode) buildBarView(act) else buildPopupView(act)
+    /* নেভিগেশন-বারের উচ্চতা — মিনি-উইন্ডো যেন বারের নিচে চাপা না পড়ে */
+    private fun navInset(act: Activity): Int {
+        return try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                androidx.core.view.WindowInsetsCompat
+                    .toWindowInsetsCompat(act.window.decorView.rootWindowInsets)
+                    .getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            } else 0
+        } catch (_: Exception) {
+            0
+        }
+    }
 
-    /* ── 🪟 (v6.1) মিনি-বার: নিচে পুরো প্রস্থজুড়ে — [ভিডিও] নাম "ট্যাপ করে বড় করো" ⏸/▶ ✕ + লাল প্রগ্রেস ── */
-    private fun buildBarView(act: Activity): FrameLayout {
+    /* ── দুই লুক: পপআপ (টেনে সরানো যায়) বা নিচের মিনি-উইন্ডো (v6.9) ── */
+    private fun buildView(act: Activity): FrameLayout =
+        if (miniMode) buildMiniView(act) else buildPopupView(act)
+
+    /* ── 🪟 (v6.9) মিনি-উইন্ডো: নিচে-ডানে ছোট ভিডিও-বাক্স — ⏸/▶ + ✕ + লাল প্রগ্রেস;
+       ভিডিও টেক্সচার-ভিউতে (float_mini_pv.xml) — যেকোনো উইন্ডোতে নিশ্চিত রেন্ডার;
+       ভিডিওতে ট্যাপ = ফুলস্ক্রিনে ফেরা ── */
+    private fun buildMiniView(act: Activity): FrameLayout {
         val d = act.resources.displayMetrics.density
-        val H = (78 * d).toInt()
+        val W = (214 * d).toInt()
+        val H = (132 * d).toInt()
 
         val root = FrameLayout(act)
         val bg = GradientDrawable().apply {
             setColor(0xF20C1420.toInt())
-            setCornerRadii(floatArrayOf(16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f, 0f, 0f))   /* (ফিক্স) GradientDrawable-এর আসল মেথড নাম cornerRadii নয় */
+            cornerRadius = 12 * d
+            setStroke((1 * d).toInt(), 0x33FFFFFF)
         }
         root.background = bg
         root.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, H, 16 * d)
+            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, W, H, 12 * d)
         }
         root.clipToOutline = true
 
-        val row = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(8 * d.toInt(), 8 * d.toInt(), 10 * d.toInt(), 10 * d.toInt())
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, H
-            )
-        }
-
-        /* ছোট ভিডিও-ভিউ — একই প্লেয়ার, তাই ফ্রেম চলতেই থাকে */
-        val pv = PlayerView(act)
-        pv.layoutParams = LinearLayout.LayoutParams((104 * d).toInt(), (58 * d).toInt())
-        pv.useController = false
-        pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+        /* ছোট ভিডিও-ভিউ — একই প্লেয়ার, তাই ফ্রেম চলতেই থাকে (টেক্সচার-ভিউ) */
+        val pv = LayoutInflater.from(act).inflate(R.layout.float_mini_pv, root, false) as PlayerView
+        pv.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        root.addView(pv)
         pv.player = player
-        row.addView(pv)
 
-        /* নাম + ইঙ্গিত */
-        val mid = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(10 * d.toInt(), 0, 8 * d.toInt(), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
+        /* উপরের ডানে ✕ — মিনি বন্ধ */
+        val close = circleBtn(act, R.drawable.ic_close, 30) {
+            Toast.makeText(act, "মিনি-প্লেয়ার বন্ধ হলো", Toast.LENGTH_SHORT).show()
+            close()
         }
-        val t = TextView(act)
-        t.text = if (movieTitle.isNotBlank()) movieTitle else name
-        t.setTextColor(0xFFFFFFFF.toInt())
-        t.textSize = 13f
-        t.setTypeface(t.typeface, Typeface.BOLD)
-        t.maxLines = 2
-        t.ellipsize = TextUtils.TruncateAt.END
-        mid.addView(t)
-        val sub = TextView(act)
-        sub.text = "ট্যাপ করে বড় করো"
-        sub.setTextColor(0xFF8A94A6.toInt())
-        sub.textSize = 10.5f
-        mid.addView(sub)
-        row.addView(mid)
+        val closeLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END
+        )
+        closeLp.topMargin = (6 * d).toInt()
+        closeLp.marginEnd = (6 * d).toInt()
+        root.addView(close, closeLp)
 
-        val play = circleBtn(act, R.drawable.ic_pause, 38) { togglePlay() }
+        /* নিচের বাঁয়ে ⏸/▶ — মালিকের চাওয়া দুই বাটন */
+        val play = circleBtn(act, R.drawable.ic_pause, 40) { togglePlay() }
         fBtnPlay = play
-        row.addView(play)
-        row.addView(circleBtn(act, R.drawable.ic_close, 32) { close() })
-        root.addView(row)
+        val playLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START
+        )
+        playLp.bottomMargin = (10 * d).toInt()
+        playLp.marginStart = (8 * d).toInt()
+        root.addView(play, playLp)
 
-        /* বারে ট্যাপ = ফুলস্ক্রিনে ফেরা (বাটনগুলোর নিজের ক্লিক আগে কাজ করে) */
+        /* ভিডিওতে ট্যাপ = ফুলস্ক্রিনে ফেরা */
         pv.setOnClickListener { expand(act) }
-        mid.setOnClickListener { expand(act) }
 
-        /* লাল প্রগ্রেস-লাইন (রেফারেন্স-অ্যাপের মতো) */
+        /* লাল প্রগ্রেস-লাইন */
         val pb = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal)
         pb.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, (3 * d).toInt(), Gravity.BOTTOM
