@@ -91,10 +91,35 @@
         android:progressTint="#E53935" />
 
     <!-- অ্যাডটা অ্যাপের ভেতরেই — ওয়েবভিউর ব্যাকগ্রাউন্ড কোডে ডার্ক করা (#0A0F18):
-         অ্যাড রেন্ডার হওয়ার আগে সাদা নয়, ব্র্যান্ড-ডার্ক দেখা যায় (ক্রোমের মতো) -->
-    <WebView
-        android:id="@+id/adWeb"
+         অ্যাড রেন্ডার হওয়ার আগে সাদা নয়, ব্র্যান্ড-ডার্ক দেখা যায় (ক্রোমের মতো)
+         🚀 (v7.3) CT-মোডে অ্যাড Chrome-এ চলে (উপরে ঢেকে যায়); আগে ফিরে এলে এই এরিয়াতেই
+         "আবার খুলুন" বাটন বসে — টাটকা লিঙ্কে টাটকা ইমপ্রেশন -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1">
+
+        <WebView
+            android:id="@+id/adWeb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/adReopen"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="28dp"
+            android:background="@drawable/bg_ad_reopen"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="26dp"
+            android:paddingTop="13dp"
+            android:paddingEnd="26dp"
+            android:paddingBottom="13dp"
+            android:text="▶  বিজ্ঞাপন আবার খুলুন"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
 </LinearLayout>

@@ -174,10 +174,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:ellipsize="marquee"
+            android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:singleLine="true"
+            android:maxLines="2"
             android:textColor="#FFFFFF"
             android:textSize="13sp" />
     </LinearLayout>
