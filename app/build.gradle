@@ -14,6 +14,11 @@ android {
         minSdk 21
         targetSdk 34
         /* 🏷️ ভার্সন — GitHub Actions এ "Run workflow"-তে ইনপুট দিলে সেটাই ব্যবহার হয়
+           ⚡ v7.3 (code 43) — মালিকের ঠান্দা-মাথায় চূড়ান্ত নির্দেশ:
+           • 💠 Ad-বার ফেরত (Ad-ব্যাজ + লোগো + Close-in-Ns) — অ্যাড Chrome Custom Tab-ে,
+             ঘড়ি ক্লিকেই চলে, টাইম-শেষে অটো-গেট-পাস; আগে-ফেরলে আবার-খুলুন
+           • 🛡 রিসেন্ট-কিল/ব্যাক-আউট = ফ্রেশ কাউন্ট (রিফ্রেশের মতন); মিনিমাইজ-ফেরত = ফ্রি
+           • 📣 নোটিশ স্ট্যাটিক (স্লাইডার বাদ)
            ⚡ v7.2 (code 42) — অ্যাড এখন রিয়েল-ক্রোম:
            • 🚀 ইন-অ্যাপ মোডের অ্যাড এখন Chrome Custom Tab-ে (ক্রোমের আসল ইঞ্জিন) — এক-লোড,
              সাথে সাথে; WebView-নেটওয়ার্ক কালো-পেজের সমস্যা শেষ (v7.1-এর শিক্ষা)
@@ -38,8 +43,8 @@ android {
              অ্যাড-গণনা নতুন করে (onAppColdStart); রিফ্রেশে আগের মতোই রিসেট
            • ☁️ প্যানেল-সেভ অ্যাপে আরও দ্রুত — কনফিগ-ফেচ থ্রটল ৫ মিনিট → ৯০ সেকেন্ড
            • 📺 Android TV — LEANBACK লঞ্চার + টাচস্ক্রিন-ঐচ্ছিক */
-        versionCode = (project.findProperty("appVersionCode") ?: "42").toString().toInteger()
-        versionName = (project.findProperty("appVersionName") ?: "7.2").toString()
+        versionCode = (project.findProperty("appVersionCode") ?: "43").toString().toInteger()
+        versionName = (project.findProperty("appVersionName") ?: "7.3").toString()
     }
 
     /* 🔐 স্থায়ী সাইনিং — আগে প্রতি বিল্ডে এলোমেলো ডিবাগ-কি লাগত, তাই
