@@ -15,6 +15,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.view.View
@@ -54,6 +55,22 @@ import java.net.URL
  *  ⑦ 🔄 ঘড়ি শূন্যে নামলে এখন Ads.notifyAdWatchComplete()-ও ডাকে — এপিসোড-গেট
  *     ফিরে-আসার অপেক্ষা না করেই সাথে সাথে পরের এপিসোড চালু করতে পারে।
  *
+ *  💸 (v6.7) "১ম অ্যাডের পরে সবসময় সাদা-পেজ" — মালিকের রিপোর্ট: ১ম মুভিতে অ্যাড
+ *     আসে, তারপর অ্যাপ বন্ধ করে/কয়েক মিনিট পরে আবার দেখতে গেলে আর কখনোই অ্যাড
+ *     নেই — শুধু সাদা পেজ, ঘড়ি শেষ হলে ভিডিও। আনইনস্টল→ইনস্টল করলে আবার ঠিক ১টা
+ *     অ্যাড। আসল কারণ: অ্যাড-নেটওয়ার্ক ১ম ইমপ্রেশনের পরে ফ্রিকোয়েন্সি-ক্যাপ কুকি +
+ *     DOM-স্টোরেজ বসিয়ে দেয় — ওয়েবভিউয়ের এই স্টোর অ্যাপ-ডেটায় ডিস্কেই থাকে বলে
+ *     পরের সব রিকোয়েস্টে নেটওয়ার্ক "আগে দেখা হয়ে গেছে" ভেবে খালি-শেল (সাদা পেজ)
+ *     পাঠায়; আনইনস্টলে স্টোর মুছে যায় বলেই ঠিক ১টা অ্যাড আবার আসে। ফিক্স —
+ *     "প্রতি ইমপ্রেশনে ফ্রেশ-আইডেন্টিটি":
+ *     ⑧ 🍪 প্রতিটা অ্যাড-লোডের আগেই কুকি + DOM-স্টোরেজ + ক্যাশ/হিস্ট্রি সব মুছে ফেলা —
+ *        নেটওয়ার্ক প্রতিবার নতুন ভিজিটর ভাবে, প্রতিবার সত্যিকারের অ্যাড দেয়।
+ *     ⑨ 🎭 প্রতি লোডে ভিন্ন Chrome-অ্যান্ড্রয়েড UA — ফিঙ্গারপ্রিন্ট-রোটেশন।
+ *     ⑩ 🎲 এন্ট্রি-লিংকে ইউনিক cb= ট্যাগ — URL-কীড ক্যাশ/ডিডুপ বাইপাস।
+ *     ⑪ 🔎 সাদা-পেজ ডিটেক্টর — লোড-শেষ হওয়া পেজের ভেতরে JS দিয়ে কনটেন্ট যাচাই;
+ *        খালি-শেল পেলে ঘড়ি শুরুর আগেই অটো-রোটেশন (৫ লিংক পর্যন্ত), সবাই খালি
+ *        দিলে গ্রেস-ঘড়ি — রিকোয়েস্ট অবশ্যই নেটওয়ার্কে গেছে, ইউজার আটকানো যাবে না।
+ *
  *  আগের নিয়ম অক্ষত: Ad-বার (Ad ব্যাজ + লোগো + MovieBoxBD.xyz + "Close in Ns" + ✕),
  *  ঘড়ি লোড-শেষে শুরু, স্ক্রিন লুকালে ঘড়ি থামে, শূন্যে নিজেই বন্ধ, ✕/ব্যাকে আগে গেলে
  *  জমা-সেকেন্ড শূন্য, সব-ফেইলে "⚠️ অ্যাড লোড হয়নি" + 🔄 আবার-চেষ্টা।
@@ -75,6 +92,7 @@ class AdGuardActivity : AppCompatActivity() {
     private var adult = false
     private var cleanUa: String = ""     /* 🆕 v6.6 ক্লিন-প্রক্সির ক্রোম-মতো UA */
     private var pm: PowerManager? = null /* 🆕 v6.6 স্ক্রিন-অন/অফ যাচাই */
+    private val uaRnd = java.util.Random()   /* 🎭 v6.7 UA-রোলেটের সিড */
     private lateinit var adCount: TextView
     private lateinit var wv: WebView
 
@@ -92,6 +110,18 @@ class AdGuardActivity : AppCompatActivity() {
         private const val RENDER_SETTLE_MS = 1_200L        /* লোড-শেষে একটু স্থির হোক */
         private const val RENDER_PROGRESS_MIN = 60         /* ৯৫→৬০ (অ্যাড-পেজ অনেক সময় ৬০–৯৫-এ আটকে থাকে) */
         private const val FINAL_SETTLE_MS = 3_000L         /* লোড-শেষ + রেন্ডার-প্রমাণ + ৩ সেকেন্ড স্থির = ঘড়ি */
+        private const val BLANK_PROBE_DELAY_MS = 700L      /* 🔎 v6.7 সাদা-পেজ যাচাই ঘড়ি-শুরুর (১.২সে) আগেই হবে */
+
+        /* 🎭 (v6.7) UA-পুল — প্রতি ইমপ্রেশনে ভিন্ন সাধারণ Chrome-অ্যান্ড্রয়েড পরিচয়:
+           নেটওয়ার্ক একই ফিঙ্গারপ্রিন্টে ক্যাপ-কুকি মিলিয়ে ফেলতে পারে না */
+        private val UA_POOL = arrayOf(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.201 Mobile Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.6312.118 Mobile Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 13; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.119 Mobile Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 14; V2304A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.6167.144 Mobile Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 12; 2201123G) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 13; CPH2451) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.6045.163 Mobile Safari/537.36"
+        )
     }
 
     /* 🛡 (v6.6) true মানে কাউন্টডাউন এখন চলছে — নতুন লিঙ্ক/স্ক্রিন এখন খোলা যাবে না */
@@ -155,30 +185,53 @@ class AdGuardActivity : AppCompatActivity() {
         }
     }
 
+    /* 🔎 (v6.7) সাদা-পেজ প্রোব — লোড-শেষ হওয়া পেজের ভেতরে সত্যিই কনটেন্ট আছে কি না */
+    private val blankProbe: Runnable = Runnable { probeBlank() }
+
+    private fun probeBlank() {
+        if (started || currentUrl == null) return
+        val js = "(function(){try{var b=document.body;if(!b)return 1;" +
+                "var t=(b.innerText||'').trim().length;" +
+                "var m=b.querySelectorAll('img,iframe,canvas,video,embed,object,svg').length;" +
+                "var n=b.querySelectorAll('*').length;" +
+                "return (t<12&&m<2&&n<25)?1:0;}catch(e){return 2;}})()"
+        try {
+            wv.evaluateJavascript(js) { v ->
+                if (v == "1" && !started) rotate(currentUrl, true)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     /* 🔄 লিংক ব্যর্থ → ওই পুল থেকেই (নরমাল/১৮+ কখনো মেশে না) অন্য লিংক; ৫ চেষ্টার পরও
-       সব ব্যর্থ হলে গ্রেস-ফলব্যাক: ঘড়ি চালু দিয়ে দাও — ইউজার আটকে রাখা যাবে না। */
-    private fun rotate(failed: String?) {
+       সব ব্যর্থ হলে গ্রেস-ফলব্যাক। 🆕 (v6.7) প্রতিটা রোটেশনেই ফ্রেশ-আইডেন্টিটি —
+       কুকি/স্টোরেজ মুছে নতুন UA, তাই নেটওয়ার্কের ক্যাপ-কুকি আর কোনো ইমপ্রেশন আটকায় না।
+       blankButLoaded = পেজ লোড হয়েছে ঠিকই কিন্তু ভেতরে কনটেন্ট নেই (সাদা-শেল) —
+       সব লিংকই খালি দিলে গ্রেস-ঘড়ি (রিকোয়েস্ট অবশ্যই গেছে, ইউজার আটকানো যাবে না)। */
+    private fun rotate(failed: String?, blankButLoaded: Boolean = false) {
         if (started) return
         val now = System.currentTimeMillis()
         if (now - lastRotateAt < 400) return   /* একই ফেইলের ডাবল-কলব্যাক — একবারই যাক */
         lastRotateAt = now
         attempts++
-        val next = if (attempts > MAX_ROTATE_ATTEMPTS) "" else RemoteAds.nextDirectLink(adult, failed)
+        val next = if (attempts > MAX_ROTATE_ATTEMPTS) "" else RemoteAds.nextDirectLink(adult, stripBust(failed))
         if (next.isBlank()) {
-            /* 🛟 সব লিংক ব্যর্থ — ঘড়ি চালু হবে না (অ্যাড চোখে দেখবে তবেই সেকেন্ড গোনা হবে) */
-            showFailState()
+            /* blank-শেল: রিকোয়েস্ট নেটওয়ার্কে গেছে — ঘড়ি চালু; আসল-এরর: ফেক-ইমপ্রেশন নেই — এরর-বক্স */
+            if (blankButLoaded) startCountdown() else showFailState()
             return
         }
         failedUrl = (failed ?: "").trim().ifEmpty { currentUrl?.trim() }
-        currentUrl = next
+        val load = freshIdentity(next)
+        currentUrl = load
         loadAt = System.currentTimeMillis()
         finishedOk = false
         finishedAt = 0L
         renderSeen = false
         progressNow = 0
-        wv.loadUrl(next)
+        wv.loadUrl(load)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(blankProbe)
         ui.postDelayed(loadGuard, 1000)
     }
 
@@ -199,6 +252,7 @@ class AdGuardActivity : AppCompatActivity() {
         ui.removeCallbacks(tick)
         ui.removeCallbacks(startCheck)
         ui.removeCallbacks(loadGuard)
+        ui.removeCallbacks(blankProbe)
         adCount.text = "লোড হয়নি"
         try {
             wv.visibility = View.GONE
@@ -229,12 +283,14 @@ class AdGuardActivity : AppCompatActivity() {
             showFailState()
             return
         }
-        currentUrl = next
+        val load = freshIdentity(next)
+        currentUrl = load
         loadAt = System.currentTimeMillis()
-        wv.loadUrl(next)
+        wv.loadUrl(load)
         adCount.text = "লোড হচ্ছে…"
         ui.removeCallbacks(tick)
         ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(blankProbe)
         ui.removeCallbacks(loadGuard)
         ui.postDelayed(loadGuard, 1000)
     }
@@ -254,13 +310,15 @@ class AdGuardActivity : AppCompatActivity() {
             wv.visibility = View.VISIBLE
         } catch (_: Exception) {
         }
-        currentUrl = url
+        val load = freshIdentity(url)
+        currentUrl = load
         loadAt = System.currentTimeMillis()
         adCount.text = "লোড হচ্ছে…"
         ui.removeCallbacks(tick)
         ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(blankProbe)
         ui.removeCallbacks(loadGuard)
-        wv.loadUrl(url)
+        wv.loadUrl(load)
         ui.postDelayed(loadGuard, 1000)
     }
 
@@ -361,6 +419,7 @@ class AdGuardActivity : AppCompatActivity() {
                     renderSeen = false
                     finishedOk = false
                     ui.removeCallbacks(startCheck)
+                    ui.removeCallbacks(blankProbe)   /* 🔎 v6.7 — নতুন পেজে পুরনো প্রোব আর নয় */
                 }
             }
 
@@ -369,7 +428,9 @@ class AdGuardActivity : AppCompatActivity() {
                 if (!started) renderSeen = true
             }
 
-            /* ⏱ পেজ লোড শেষ — সাথে সাথে ঘড়ি নয়: একটু স্থির হউক (রেন্ডার-গেট) */
+            /* ⏱ পেজ লোড শেষ — সাথে সাথে ঘড়ি নয়: একটু স্থির হউক (রেন্ডার-গেট)।
+               🔎 (v6.7) আগে সাদা-পেজ যাচাই (৭০০মিসে) — খালি-শেল পেলে ঘড়ি শুরুর
+               আগেই অন্য লিংকে রোটেশন; সত্যিকারের কনটেন্ট পেলে আগের নিয়মেই ঘড়ি। */
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (started) return
                 if (url != null && failedUrl?.isNotEmpty() == true &&
@@ -378,6 +439,8 @@ class AdGuardActivity : AppCompatActivity() {
                 finishedOk = true
                 finishedAt = System.currentTimeMillis()
                 ui.removeCallbacks(startCheck)
+                ui.removeCallbacks(blankProbe)
+                ui.postDelayed(blankProbe, BLANK_PROBE_DELAY_MS)
                 ui.postDelayed(startCheck, RENDER_SETTLE_MS)
             }
 
@@ -416,9 +479,10 @@ class AdGuardActivity : AppCompatActivity() {
             }
         }
         intent.getStringExtra("url")?.let { first ->
-            currentUrl = first
+            val load = freshIdentity(first)   /* 🍪 v6.7 — ১ম লোডেও ফ্রেশ-আইডেন্টিটি */
+            currentUrl = load
             loadAt = System.currentTimeMillis()
-            wv.loadUrl(first)
+            wv.loadUrl(load)
             ui.postDelayed(loadGuard, 1000)
         }
     }
@@ -509,6 +573,65 @@ class AdGuardActivity : AppCompatActivity() {
     private fun charsetOf(name: String): java.nio.charset.Charset =
         try { java.nio.charset.Charset.forName(name) } catch (_: Exception) { Charsets.UTF_8 }
 
+    /* ══════════ 💸 (v6.7) ফ্রেশ-আইডেন্টিটি — প্রতি ইমপ্রেশনে ══════════
+       অ্যাড-নেটওয়ার্ক ১ম ইমপ্রেশনের পর ফ্রিকোয়েন্সি-ক্যাপ কুকি/DOM-স্টোরেজ বসায় — তারপর
+       সব রিকোয়েস্টে খালি-শেল (সাদা পেজ) দেয়; আনইনস্টলে স্টোর মুছে যায় বলে ঠিক ১টা
+       অ্যাড আবার আসে (ইউজারের রিপোর্টেরই হুবহু ছবি)। তাই প্রতিটা অ্যাড-লোডের আগেই
+       ওয়েবভিউর পুরো "পরিচয়" মুছে ফ্রেশ বানানো হয় — নেটওয়ার্ক প্রতিবার নতুন ভিজিটর
+       ভাবে বলে প্রতিবার সত্যিকারের অ্যাড দেয়। (কুকি শুধু মারার আগে-পরে আগে নয় —
+       ইমপ্রেশনের মাঝে নেটওয়ার্ক নিজে যা বসাতে চায় বসায়; স্টোরেজ-মুছত শুধু নতুন
+       লোডের ঠিক আগে, অ্যাড-স্ক্রিনে ইউজার-ডেটা এমনিতেই কিছুই নেই।) */
+    private fun freshIdentity(entryUrl: String): String {
+        /* 🍪 কুকি-জার খালি — ক্যাপ-কুকি যেন পরের ইমপ্রেশনে না যায় */
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            try { cm.setAcceptThirdPartyCookies(wv, true) } catch (_: Exception) { }
+            cm.removeAllCookies(null)
+            cm.removeSessionCookies(null)
+            cm.flush()
+        } catch (_: Exception) { }
+        /* 🗄 DOM-স্টোরেজ — নেটওয়ার্ক অনেক সময় ডিভাইস-ফ্ল্যাগ এখানেই রাখে */
+        try { WebStorage.getInstance().deleteAllData() } catch (_: Exception) { }
+        /* 🧹 ক্যাশ + হিস্ট্রি + ফর্ম — কোনো পুরনো খালি-পেজ বসে থাকবে না */
+        try {
+            wv.clearCache(true)
+            wv.clearHistory()
+            wv.clearFormData()
+        } catch (_: Exception) { }
+        /* 🎭 UA-রোলেট — প্রতি ইমপ্রেশনে ভিন্ন Chrome-অ্যান্ড্রয়েড পরিচয় */
+        try {
+            val ua = UA_POOL[uaRnd.nextInt(UA_POOL.size)]
+            wv.settings.userAgentString = ua
+            cleanUa = ua
+        } catch (_: Exception) { }
+        /* 🎲 ক্যাশ-বাস্টার — প্রতিবার ইউনিক রিকোয়েস্ট-ইউআরএল */
+        return bust(entryUrl)
+    }
+
+    /* 🎲 এন্ট্রি-লিংকে ইউনিক cb= ট্যাগ — মাঝের ক্যাশ/নেটওয়ার্ক-ডিডুপ পুরনো খালি-উত্তর দিতে পারবে না
+       (cb-ট্যাগ অতিরিক্ত কোয়েরি — নেটওয়ার্ক এমনিতেই উপেক্ষা করে, ট্র্যাকিং অক্ষুণ্ণ) */
+    private fun bust(u: String): String {
+        if (u.isBlank()) return u
+        val tag = "cb=" + System.nanoTime().toString(36)
+        val h = u.indexOf('#')
+        val base = if (h >= 0) u.substring(0, h) else u
+        val frag = if (h >= 0) u.substring(h) else ""
+        val sep = if (base.contains('?')) '&' else '?'
+        return base + sep + tag + frag
+    }
+
+    /* cb-ট্যাগ ছাড়া মূল লিঙ্ক — nextDirectLink-এর failed-ফিল্টার পুলের লিঙ্কের সাথেই মেলবে */
+    private fun stripBust(u: String?): String? {
+        if (u.isNullOrBlank()) return u
+        var s = u.replaceFirst(Regex("[?&]cb=[0-9a-zA-Z]{1,12}"), "")
+        if (s.contains('&') && !s.contains('?')) {
+            val i = s.indexOf('&')
+            if (i >= 0) s = s.substring(0, i) + "?" + s.substring(i + 1)
+        }
+        return s
+    }
+
     /* ফাইনাল-URL-এর <base href> বসানো — আগে <head> ট্যাগের পরে; <base> আগেই থাকলে কসরত নেই */
     private fun injectBase(html: String, baseUrl: String): String {
         if (html.contains("<base", ignoreCase = true)) return html
@@ -549,6 +672,7 @@ class AdGuardActivity : AppCompatActivity() {
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(startCheck)
+        ui.removeCallbacks(blankProbe)
         /* 🔇 ফিক্স-প্যাক — স্ক্রিন বন্ধ হলেই ওয়েবভিউয়ের সব মিডিয়া জোর করে থামাও:
            ① ব্ল্যাঙ্ক-লোড + পজ ② pauseTimers (সব ওয়েবভিউয়ের মিডিয়া/জেএস টাইমার গ্লোবাল বন্ধ)
            ③ ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ পেছনে টিকে থাকতে পারবে না। */
