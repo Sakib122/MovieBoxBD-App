@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.7)'
+        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.8)'
         required: false
-        default: '6.7'
+        default: '6.8'
       version_code:
-        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.7 = 37; আপডেট-চেক এটাই মেলায়)'
+        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.8 = 38; আপডেট-চেক এটাই মেলায়)'
         required: false
-        default: '37'
+        default: '38'
       admin_version:
         description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
         required: false
@@ -90,10 +90,11 @@ jobs:
           body: |
             📱 MovieBoxBD v${{ github.event.inputs.version }} — নতুন APK তৈরি হয়েছে!
 
-            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ (v${{ github.event.inputs.version }} — ফাস্ট-লোড প্যাক):
+            🎬 **MovieBoxBD.apk** — ইউজারদের অ্যাপ (v${{ github.event.inputs.version }} — ফাস্ট-লোড + সাদা-পেজ ফিক্স):
             • 💨 পোস্ট এখন কয়েক গুণ দ্রুত লোড হয় (gzip + সব-ফিড সমান্তরাল + হোম-স্ন্যাপশট)
             • 💾 পোস্টার ডিস্ক-ক্যাশ — অ্যাপ খুললেই সব পোস্টার নেট ছাড়াই
-            • 💰 অ্যাড ফিক্স অক্ষত (লোড-ফিক্স + বাইপাস-বন্ধ + ফেক-ইমপ্রেশন-বন্ধ)
+            • 💰 অ্যাড এখন প্রতিবারই দেখাবে — সাদা-পেজ ফিক্স: প্রতি ইমপ্রেশনে কুকি/স্টোরেজ
+              মুছে নতুন UA + সাদা-পেজ ডিটেক্টর + অটো-লিংক-রোটেশন (গেট-সিস্টেম অক্ষুণ্ণ)
 
             🛠 **MovieBoxBDAdmin.apk** — অ্যাডমিন প্যানেলের আলাদা অ্যাপ (v${{ github.event.inputs.admin_version }}):
             • ওয়েবসাইটের /admin প্যানেলের সেম পাসওয়ার্ড দিয়ে লগইন
