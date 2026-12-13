@@ -79,6 +79,11 @@ class AdGuardActivity : AppCompatActivity() {
     private var failedUrl: String? = null /* যে লিঙ্কে লোড-ফেইল — ওই এরর-পেজের onPageFinished ঘড়ি চালু করবে না */
     private var currentUrl: String? = null
     private var adult = false
+    /* 🆕 (v7.0) দুই-ধাপ লোডার — প্রতি লিঙ্কে আগে নেটিভ (WebView স্বাভাবিক নিয়মে — ক্রোমের
+       মতোই সব JS চলে), খালি এলে সেই লিঙ্ক আবার ক্লিন-প্রক্সি দিয়ে (X-Requested-With ছাড়া)।
+       দুই-ই ফেল হলে পুলের পরের লিঙ্ক — এভাবেই অ্যাড কখনো ফাঁকা থাকে না। */
+    private var useProxy = false
+    private val triedLinks = HashSet<String>()   /* এই স্ক্রিন-সেশনে যেগুলো ব্যর্থ হয়েছে — আর ফেরে না */
     private var cleanUa: String = ""     /* ক্লিন-প্রক্সির ক্রোম-মতো UA */
     private var pm: PowerManager? = null /* স্ক্রিন-অন/অফ যাচাই */
     private val uaRnd = java.util.Random()   /* 🎭 UA-রোলেটের সিড */
@@ -93,7 +98,7 @@ class AdGuardActivity : AppCompatActivity() {
         /* ⏱ গেট-কনস্ট্যান্ট (v6.9 — মালিকের "১০ সেকেন্ডে অ্যাড" নির্দেশ অনুযায়ী টাইট) */
         private const val LOAD_TIMEOUT_MS = 8_000L          /* এক লিংকে সর্বোচ্চ ৮ সেকেন্ড */
         private const val ROTATION_BUDGET_MS = 15_000L      /* মোট রোটেশন-বাজেট ১৫ সে — শেষে গ্রেস-ঘড়ি */
-        private const val MAX_ROTATE_ATTEMPTS = 5           /* পুলের ৫টা লিংক পর্যন্ত */
+        private const val MAX_ROTATE_ATTEMPTS = 8           /* পুলের ৫টা লিংক পর্যন্ত */
         private const val RENDER_SETTLE_MS = 800L           /* কনটেন্ট-ভেরিফাইড হলে ০.৮ সে স্থির হোক → ঘড়ি */
         private const val RENDER_PROGRESS_MIN = 50          /* প্রগ্রেস ৫০+ মানে পেজ প্রায় রেডি */
         private const val FINAL_SETTLE_MS = 2_500L          /* প্রগ্রেস আটকে থাকলেও কনটেন্ট + ২.৫সে স্থির = ঘড়ি */
@@ -178,9 +183,14 @@ class AdGuardActivity : AppCompatActivity() {
 
     private fun probeBlank() {
         if (started || currentUrl == null) return
+        /* 🔍 (v7.0) দৃশ্যমান-কনটেন্ট প্রোব — ১×১ পিক্সেল/লুকানো iframe আর "কনটেন্ট" গণ্য হয় না;
+           অন্তত একটা চোখে দেখা (≥40px) ছবি/iframe/ভিডিও বা যথেষ্ট লেখা থাকলেই পেজ জীবন্ত।
+           ফলে খালি-শেল পেজে ঘড়ি নয় — সাথে সাথেই পরের স্ট্র্যাটেজি/লিঙ্কে রোটেশন। */
         val js = "(function(){try{var b=document.body;if(!b)return 1;" +
                 "var t=(b.innerText||'').trim().length;" +
-                "var m=b.querySelectorAll('img,iframe,canvas,video,embed,object,svg').length;" +
+                "var m=0;var el=b.querySelectorAll('img,iframe,canvas,video,embed,object,svg');" +
+                "for(var i=0;i<el.length;i++){try{var e=el[i];var w=e.offsetWidth,h=e.offsetHeight;" +
+                "if(w>=40&&h>=40&&e.offsetParent!==null){m++;}}catch(x){}}" +
                 "var n=b.querySelectorAll('*').length;" +
                 "return (t<12&&m<1&&n<15)?1:0;}catch(e){return 2;}})()"
         try {
@@ -194,10 +204,10 @@ class AdGuardActivity : AppCompatActivity() {
                     if (probesLeft > 0) {
                         ui.postDelayed(blankProbe, PROBE_INTERVAL_MS)
                     } else if (attempts < MAX_ROTATE_ATTEMPTS) {
-                        /* খালি-শেল নিশ্চিত — অন্য লিংকে অটো-রোটেশন (ইউজার দেখবে ডার্ক-এরিয়া, সাদা নয়) */
+                        /* খালি-শেল নিশ্চিত — পরের স্ট্র্যাটেজি/লিঙ্কে অটো-রোটেশন (ইউজার দেখবে ডার্ক-এরিয়া, সাদা নয়) */
                         rotate(currentUrl, true)
                     } else {
-                        startCountdown()   /* 🛟 গ্রেস — সব লিংক খালি দিলেও ইউজার আটকাবে না */
+                        startCountdown()   /* 🛟 গ্রেস — সব লিঙ্ক খালি দিলেও ইউজার আটকাবে না */
                     }
                 }
             }
@@ -211,20 +221,33 @@ class AdGuardActivity : AppCompatActivity() {
     private fun rotate(failed: String?, blankButLoaded: Boolean = false) {
         if (started) return
         val now = System.currentTimeMillis()
-        if (now - lastRotateAt < 400) return   /* একই ফেইলের ডাবল-কলব্যাক — একবারই যাক */
-        lastRotateAt = now
-        attempts++
-        val next = if (attempts > MAX_ROTATE_ATTEMPTS) "" else RemoteAds.nextDirectLink(adult, stripBust(failed))
-        if (next.isBlank()) {
-            /* 🛟 পুল শেষ — গ্রেস-ঘড়িই শেষ কথা (ফেইল-বক্স আর নেই; ইউজার আটকায় না) */
-            startCountdown()
+        if (now - lastRotateAt < 400) return
+        val cur = stripBust(currentUrl)?.trim().orEmpty()
+        /* v7.0 step-1: native load came out blank -> SAME link via clean-proxy
+           (X-Requested-With stripped); the impression is not wasted */
+        if (!useProxy && cur.isNotBlank()) {
+            attempts++
+            useProxy = true
+            failedUrl = (failed ?: "").trim().ifEmpty { currentUrl?.trim() }
+            loadNewLink(cur)
             return
         }
+        /* v7.0 step-2: proxy also blank -> next link from the same pool
+           (normal/adult never mix); links already failed this session are excluded */
+        attempts++
+        triedLinks.add(cur)
+        val next = if (attempts > MAX_ROTATE_ATTEMPTS) ""
+        else RemoteAds.nextDirectLink(adult, cur, triedLinks)
+        if (next.isBlank()) {
+            startCountdown()   /* pool exhausted -> grace countdown, nobody stuck */
+            return
+        }
+        useProxy = false
         failedUrl = (failed ?: "").trim().ifEmpty { currentUrl?.trim() }
         loadNewLink(next)
     }
 
-    /* নতুন লিঙ্ক লোড — সব ফ্ল্যাগ ফ্রেশ, প্রহরীরা নতুন করে বসে */
+    /* fresh load of a link: all flags reset, guards re-armed */
     private fun loadNewLink(next: String) {
         val load = freshIdentity(next)
         currentUrl = load
@@ -266,6 +289,8 @@ class AdGuardActivity : AppCompatActivity() {
         probesLeft = 0
         progressNow = 0
         failedUrl = null
+        useProxy = false
+        triedLinks.clear()
         startedAtMs = System.currentTimeMillis()
         adCount.text = "লোড হচ্ছে…"
         loadNewLink(url)
@@ -349,7 +374,7 @@ class AdGuardActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val req = request ?: return null
                 val url = req.url?.toString() ?: return null
-                if (started) return null   /* ⏱ ঘড়ি চলছে — আর প্রক্সি দরকার নেই */
+                if (started || !useProxy) return null   /* ⏱ ঘড়ি চলছে — আর প্রক্সি দরকার নেই */
                 if (!url.startsWith("http://") && !url.startsWith("https://")) return null
                 if (req.method != "GET") return null
                 val accept = req.requestHeaders?.get("Accept") ?: ""
@@ -422,6 +447,8 @@ class AdGuardActivity : AppCompatActivity() {
         }
         intent.getStringExtra("url")?.let { first ->
             startedAtMs = System.currentTimeMillis()
+            useProxy = false
+            triedLinks.clear()
             loadNewLink(first)
         }
     }

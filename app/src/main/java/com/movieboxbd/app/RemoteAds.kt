@@ -50,7 +50,10 @@ object RemoteAds {
     @Volatile private var openMode = Config.AD_OPEN_MODE
 
     /* 🎲 নো-রিপিট র‍্যান্ডম — শেষ দেখানো লিংক পরপর দুইবার আসে না (মালিকের র‍্যান্ডম সিস্টেম) */
-    private val lastServed = HashMap<String, String>()
+    /* 🎲 True rotation (v7.0 — owner order): shuffled cursor, every click = next link,
+       full cycle before any repeat; pool change (panel edit) = fresh shuffle. */
+    private val orderCache = HashMap<String, List<String>>()
+    private val cursor = HashMap<String, Int>()
     private val rnd = java.util.Random()
 
     /* ── অ্যাপ খুললেই ডাকো — ক্যাশ-করা সেটিং সাথে সাথে মেমোরিতে (নেট না থাকলেও চলে) ── */
@@ -82,7 +85,7 @@ object RemoteAds {
         val api = Config.ADMIN_API.trimEnd('/')
         if (api.isBlank()) return
         val now = System.currentTimeMillis()
-        if (now - lastFetchTs < 5 * 60_000L) return
+        if (now - lastFetchTs < 90_000L) return   /* 🆕 (v7.0) ৫ মিনিট → ৯০ সেকেন্ড — প্যানেল-সেভ অ্যাপে আরও দ্রুত */
         lastFetchTs = now
         Thread {
             var c: HttpURLConnection? = null
@@ -143,24 +146,38 @@ object RemoteAds {
     /* ── 🎲 র‍্যান্ডম ডিরেক্ট-লিংক — নরমাল আর ১৮+ পুল কখনো মেশে না ──
        নরমাল মুভি → শুধু normal_links; ১৮+ মুভি → শুধু adult_links।
        প্রতিবার র‍্যান্ডম পিক, তবে সর্বশেষ দেখানো লিংক পরপর দুইবার আসে না। */
-    fun directLinkNow(adult: Boolean): String {
+    /* ── 🎲 ট্রু রোটেশন (v7.0): পুলটা একবার শাফল → কার্সার এক ঘর এগিয়ে পরের লিঙ্ক।
+       সব লিঙ্ক ঘুরে আসার আগে একটাও রিপিট হয় না; পুল বদলালে আবার শাফল+কার্সার-রিসেট।
+       নরমাল আর ১৮+ পুল আগের মতোই কখনো মেশে না। */
+    private fun orderedPool(adult: Boolean): List<String> {
         val pool = (if (adult) adultLinks else normalLinks).filter { it.isNotBlank() }
-        if (pool.isEmpty()) return ""
-        if (pool.size == 1) return pool[0]
+        if (pool.size <= 1) return pool
         val key = if (adult) "adult" else "normal"
-        val last = lastServed[key]
-        val sub = pool.filter { it != last }.ifEmpty { pool }
-        val pick = sub[rnd.nextInt(sub.size)]
-        lastServed[key] = pick
-        return pick
+        var ord = orderCache[key]
+        if (ord == null || ord.size != pool.size || ord.toSet() != pool.toSet()) {
+            ord = pool.toMutableList().also { it.shuffle(rnd) }
+            orderCache[key] = ord
+            cursor[key] = 0
+        }
+        return ord
+    }
+
+    fun directLinkNow(adult: Boolean): String {
+        val key = if (adult) "adult" else "normal"
+        val ord = orderedPool(adult)
+        if (ord.isEmpty()) return ""
+        val i = (cursor[key] ?: 0) % ord.size
+        cursor[key] = i + 1
+        return ord[i]
     }
 
     /* 🛡 (v6.2) লোড-ফেইল রোটেশন — AdGuard-স্ক্রিনে একটা লিংক লোড হতে ব্যর্থ হলে
        failed লিঙ্কটা বাদ দিয়ে ওই পুল থেকেই (নরমাল বা ১৮+ — কখনো মেশে না) অন্য একটা।
        খালি রিটার্ন মানে পুলে আর কোনো বিকল্প লিঙ্ক নেই — ডাকার জায়গা থেকে গ্রেস-ফলব্যাক। */
-    fun nextDirectLink(adult: Boolean, failed: String?): String {
+    fun nextDirectLink(adult: Boolean, failed: String?, tried: Set<String> = emptySet()): String {
+        val f = (failed ?: "").trim()
         val pool = (if (adult) adultLinks else normalLinks).filter {
-            it.isNotBlank() && it != (failed ?: "").trim()
+            it.isNotBlank() && it != f && it !in tried
         }
         return if (pool.isEmpty()) "" else pool[rnd.nextInt(pool.size)]
     }

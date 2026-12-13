@@ -137,9 +137,6 @@ class PlayerActivity : AppCompatActivity() {
     }
     /* 🎬 (v3.7) মিনি-প্লেয়ারের চলমান ExoPlayer গ্রহণ করা হলে true — সিমলেস, কোনো রিলোড নেই */
     private var adopted = false
-    /* 🪟 (v6.1) ব্যাক দিলে প্লেয়ার FloatPlayer-এর মিনি-বারে হস্তান্তর হলে এটা true —
-       তখন onPause/onDestroy আর প্লেয়ার ছুঁয়ে দেখবে না (ভিডিও চলতেই থাকবে) */
-    private var handedOff = false
     private var killed = false          /* 🆕 (v6.6) ক্রস-কিল — হস্তান্তর ছাড়া সরাসরি বন্ধ */
 
     companion object {
@@ -247,7 +244,7 @@ class PlayerActivity : AppCompatActivity() {
         btnMScale = findViewById(R.id.btnMScale)
         lockLayer = findViewById(R.id.lockLayer)
         findViewById<TextView>(R.id.pTitle).text = creditTitle()
-        findViewById<ImageButton>(R.id.btnPBack).setOnClickListener { handOffToBar() }
+        findViewById<ImageButton>(R.id.btnPBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnRetry).setOnClickListener { retry() }
         btnErrTg.setOnClickListener { openTelegramChannel() }
         findViewById<TextView>(R.id.btnHelp).setOnClickListener { openTelegramChannel() }
@@ -329,8 +326,10 @@ class PlayerActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    /* 🪟 (v6.1) ব্যাক = মিনি-বার — ভিডিও চলতেই থাকে (রেফারেন্স-অ্যাপের মতো) */
-                    handOffToBar()
+                    /* 🎬 (v7.0 মালিকের নির্দেশ — পুরনো সিস্টেমের প্লেয়ার) ব্যাক = ফুলস্ক্রিন বন্ধ;
+                       চলমান প্লেয়ার ডিটেইল-পেজের ইনলাইন মিনি-প্লেয়ারে ফিরে যায়
+                       (onPause → handBackToMini) — ফ্লোটিং উইন্ডো আর নয় */
+                    finish()
                 }
             }
         })
@@ -750,25 +749,7 @@ class PlayerActivity : AppCompatActivity() {
            onPause আগে চলে, DetailActivity-র onResume পরে — তাই মিনি ফিরে এসেই
            প্লেয়ার বুঝে যায় (আগে onDestroy-এ ফেরত দিতাম, অথচ onDestroy চলত
            onResume-এর পরে — মিনি কালো+পজড হয়ে যেত!)। প্লে চালু থাকে। */
-        if (isFinishing && adopted && !handedOff) handBackToMini()
-    }
-
-    /* 🪟 (v6.9) ফুলস্ক্রিন থেকে ব্যাক → স্ক্রিনের নিচে ছোট মিনি-উইন্ডো (মালিকের নতুন সংজ্ঞা):
-       চলমান ExoPlayer-টাই FloatPlayer-এর মিনি-উইন্ডোতে চলতে থাকে (রি-বাফার নেই, পজিশন হুবহু);
-       উইন্ডোতে ⏸/▶ দুই বাটন + ✕ আছে, উইন্ডোতে ট্যাপ করলে ফুলস্ক্রিনে ফিরে আসে,
-       আর ইউজার স্বাভাবিকভাবেই স্ক্রল দিয়ে অন্য মুভি ব্রাউজ করতে পারে।
-       (আগের পাতলা হাই-বার সম্পূর্ণ বাদ — এখন ছোট ভিডিও-উইন্ডোই মিনি-প্লেয়ার) */
-    private fun handOffToBar() {
-        val p = player
-        if (p == null) {
-            finish()
-            return
-        }
-        handedOff = true
-        FloatPlayer.miniFromPlayer(this, p, url, title, movieName)
-        player = null
-        pv.player = null
-        finish()
+        if (isFinishing && adopted) handBackToMini()
     }
 
     /* 🆕 (v6.6) নতুন প্লেব্যাক শুরুর আগে পুরনো ফুলস্ক্রিন থাকলে নিঃশব্দে বন্ধ —
@@ -1357,7 +1338,9 @@ class PlayerActivity : AppCompatActivity() {
                         val dy = ev.y - downY
                         if (dy > dp(110) && abs(dy) > abs(ev.x - downX)) {
                             ui.removeCallbacks(pendingTap)
-                            handOffToBar()
+                            /* 🎬 (v7.0) নিচে টানলেও পুরনো সিস্টেমের নিয়ম — ফুলস্ক্রিন বন্ধ,
+                               ভিডিও ডিটেইল-পেজের ইনলাইন মিনি-প্লেয়ারে ফিরে চলবে */
+                            finish()
                             return@setOnTouchListener true
                         }
                         /* ⚡ ট্যাপ/ডাবল-ট্যাপ */
@@ -1495,10 +1478,9 @@ class PlayerActivity : AppCompatActivity() {
                 DetailActivity.hfName = title
                 if (DetailActivity.alive()) DetailActivity.hfPlayer = p else p.release()
             }
-        } else if (!handedOff) {
+        } else {
             /* 🎬 মিনি-স্কোপড হ্যান্ডওফ (v3.5) — শুধু নিজের বানানো প্লেয়ারে;
-               গ্রহণ করা প্লেয়ারে লিখলে মিনি ভুল পজিশনে সিক/রিলোড করত;
-               🪟 (v6.1) মিনি-বারে হস্তান্তর হয়ে গেলে এই ব্লক আর চলবে না */
+               গ্রহণ করা প্লেয়ারে লিখলে মিনি ভুল পজিশনে সিক/রিলোড করত */
             DetailActivity.hfMovie = movieName
             DetailActivity.hfUrl = url
             DetailActivity.hfName = title

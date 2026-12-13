@@ -30,6 +30,12 @@
 
     <!-- 🛡 v6.2: অ্যাড-গেটের মিনি-ব্রাউজারে http:// অ্যাড-পেজ/ব্যানারও চলুক — অ্যাড-নেটওয়ার্ক
          প্রায়ই http রিসোর্স টানে; cleartext-ব্লক থাকলে অ্যাড "ব্লকড" হয়ে ফাঁকা দেখায় -->
+    <!-- 📺 (v7.0) Android TV-সাপোর্ট — টাচস্ক্রিন বাধ্যতামূলক নয়; টিভি-লঞ্চারেও অ্যাপ
+         দেখা যাবে (সাইডলোড করলেই রিমোট দিয়ে চলবে) -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
     <application
         android:name=".MBXApp"
         android:allowBackup="true"
@@ -48,6 +54,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- 📺 Android TV লঞ্চারেও দেখাও -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 
