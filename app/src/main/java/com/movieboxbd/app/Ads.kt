@@ -196,11 +196,12 @@ object Ads {
         }
     }
 
-    /** 🆕 (v7.0 মালিকের নিয়ম) অ্যাপ নতুন করে খোলা (প্রসেস-স্টার্ট) = অ্যাড-গণনা নতুন করে:
-     *  অ্যাপ থেকে বেরিয়ে আবার ঢুকলে প্লে-ফ্রি-উইন্ডো আর থাকে না — প্রথম প্লেতেই গেট।
-     *  🛡 (v7.2) আরও কড়া — প্রসেস-স্টার্ট = সম্পূর্ণ ফ্রেশ গেট: আংশিক/পূর্ণ জমা-ক্রেডিট
-     *  (K_WATCH) আর পুরনো পেন্ডিং-গেটও শূন্য — "অ্যাপ কেটে ফিরে এসে অ্যাড-ছাড়া বাইপাস"
-     *  ফাঁকটা এখন পুরোপুরি বন্ধ (মালিকের নির্দেশ)। MBXApp.onCreate থেকেই ডাকা হয়। */
+    /** 🆕 (v7.0 মালিকের নিয়ম) অ্যাপ নতুন করে খোলা = অ্যাড-গণনা নতুন করে।
+     *  🛡 (v7.3 মালিকের "ঠান্ডা-মাথায়" চূড়ান্ত নিয়ম — রিফ্রেশের মতন):
+     *  ① প্রসেস-স্টার্ট হোক বা সব-অ্যাক্টিভিটি বন্ধ (রিসেন্ট-থেকে-কিল / ব্যাক-আউট) —
+     *     যতবারই হোক, জমা-ক্রেডিট + পেন্ডিং-গেট + ফ্রি-উইন্ডো সব শূন্য → ফিরে এসে
+     *     প্রথম ক্লিকেই পুরো অ্যাড (MBXApp.onCreate + onActivityDestroyed দুই জায়গা থেকেই ডাকা)।
+     *  ② মিনিমাইজ করে রেখে ফিরলে (অ্যাক্টিভিটি জীবিত) = ফ্রি-উইন্ডো চলতেই থাকে — ওটা দেওয়া যায়। */
     fun onAppColdStart(ctx: Context) {
         try {
             ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
@@ -209,26 +210,6 @@ object Ads {
                 .putBoolean(K_PEND, false).putLong(K_ADVISIT, 0L)
                 .apply()
             ctAdUp = false
-        } catch (_: Exception) {
-        }
-    }
-
-    /** 🛡 (v7.2) অ্যাপ ব্যাকগ্রাউন্ড থেকে সামনে ফিরলে — ক্রেডিট ফ্রেশ (মালিকের নির্দেশ):
-     *  ইউজার অ্যাপ ছেড়ে (মিনিমাইজ/সুইচ) পরে ফিরলে পরের ক্লিকে আবার অ্যাড — কোনো বাইপাস নেই।
-     *  ছাড় দুটো:
-     *  ① চলমান পেন্ডিং-গেট থাকলে ছোঁয়া নয় — গেট মাঝপথে মরবে না
-     *  ② সদ্য (৫ মিনিটের ভেতরে) অ্যাড-ভিজিট হলে — ওই বাইরে-কাটা সময়টাই তো অ্যাড;
-     *     নাহলে Chrome-থেকে-ফেরা নিজেই ক্রেডিট মুছে দিত, গেট কোনোদিন পাস হতো না। */
-    fun onAppForeground(ctx: Context) {
-        try {
-            val p = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            if (p.getBoolean(K_PEND, false)) return
-            val visit = p.getLong(K_ADVISIT, 0L)
-            if (visit > 0 && System.currentTimeMillis() - visit < 300_000L) return
-            p.edit()
-                .putLong(K_WATCH, 0L).putLong(K_AWAY, 0L)
-                .putLong(K_LAST_GATE, 0L).putLong(K_LAST_GATE_AD, 0L)
-                .apply()
         } catch (_: Exception) {
         }
     }
@@ -278,14 +259,15 @@ object Ads {
         }
     }
 
-    /** 🛡 গেটের লিংক খোলা — 🚀 (v7.2) নতুন ইঞ্জিন:
-     *  • open_mode = "inapp"  → এখন Chrome Custom Tab — ক্রোমের আসল ইঞ্জিন, অ্যাপের
-     *    ব্র্যান্ড-টুলবারে, টাস্কের উপরেই; এক-লোড সাথে সাথে। মালিকের টেস্ট-প্রমাণ: WebView-
-     *    মিনিব্রাউজারে অ্যাড-নেটওয়ার্ক কালো-পেজ দেয়, আসল ব্রাউজারে প্রতিবারই অ্যাড আসে —
-     *    তাই ইন-অ্যাপ মোডেও অ্যাড এখন আসল-ব্রাউজার-ইঞ্জিনেই। ব্রাউজার না থাকলে AdGuard-WebView।
-     *  • open_mode = "browser" → ফোনের ডিফল্ট ব্রাউজারে সরাসরি (আগের মতোই)।
-     *  দুই মোডেই গেট-হিসাব এক: অ্যাড-পেজে কাটা সময় = ক্রেডিট (onGateResume যাচাই),
-     *  আগে-ফিরলে সতর্কবার্তা-পপআপ → "আবার খুলুন" = টাটকা লিঙ্কে টাটকা ইমপ্রেশন। */
+    /** 🛡 গেটের লিংক খোলা — 🚀 (v7.3) Ad-বার + রিয়েল-ক্রোম, একসাথে:
+     *  • open_mode = "inapp"  → AdGuard-স্ক্রিন খোলে (Ad-ব্যাজ + MovieBoxBD লোগো + "Close in Ns"
+     *    + ✕ — মালিকের চাওয়া Ad-বার), ঘড়ি ক্লিকেই চলে, ~৩০০ms পরেই Chrome Custom Tab উপরে
+     *    উঠে আসল অ্যাড দেখায় (মালিকের টেস্ট-প্রমাণ: আসল ব্রাউজারেই প্রতিবার অ্যাড আসে,
+     *    WebView-মিনিব্রাউজারে কালো-পেজ)। টাইম-শেষ = স্ক্রিন অটো-বন্ধ + গেট পাস → ইউজার
+     *    ব্যাক দিলেই ভিডিও। আগে ফিরে এলে বাকি-সময় + "আবার খুলুন" (টাটকা লিঙ্কে টাটকা
+     *    ইমপ্রেশন)। ফোনে ব্রাউজার না থাকলে AdGuard-এর WebView-ফলব্যাক (v7.1 ইঞ্জিন)।
+     *  • open_mode = "browser" → ফোনের ডিফল্ট ব্রাউজারে সরাসরি (আগের মতোই, ফিরে-এসে
+     *    onGateResume যাচাই)। */
     fun openDirectLink(ctx: Context, adult: Boolean = false): Boolean {
         val url = RemoteAds.directLinkNow(adult)
         if (url.isBlank()) return false
@@ -294,9 +276,9 @@ object Ads {
             val now = System.currentTimeMillis()
             /* 🚫 ডাবল-ট্যাপ গার্ড — আধা-সেকেন্ডের ভেতরের দ্বিতীয় কল জেনুইন নয় */
             if (now - p.getLong(K_LASTADOPEN, 0L) < 800L) return false
-            /* 🛡 (v7.2) সদ্য-অ্যাড-ভিজিট স্ট্যাম্প — Chrome-থেকে-ফেরা বাইপাস-রিসেট যেন ক্রেডিট না খায় */
+            /* 🛡 সদ্য-অ্যাড-ভিজিট স্ট্যাম্প — অ্যাড-ভিজিট-ফেরত ক্রেডিট যেন ভুল করে মুছে না যায় */
             p.edit().putLong(K_LASTADOPEN, now).putLong(K_ADVISIT, now).apply()
-            /* 🛡 জীবিত AdGuard-WebView স্ক্রিন থাকলে সেখানেই নতুন লিঙ্ক — দ্বিতীয় স্ক্রিন নয় */
+            /* 🛡 জীবিত AdGuard-স্ক্রিন থাকলে সেখানেই নতুন লিঙ্ক — দ্বিতীয় স্ক্রিন নয় */
             if (AdGuardActivity.live != null) {
                 val live = AdGuardActivity.live!!
                 if (live.isCounting) return false
@@ -309,14 +291,12 @@ object Ads {
                 if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(i)
                 ctAdUp = true
-            } else if (CtAds.open(ctx, url)) {
-                /* 🚀 ইন-অ্যাপ মোড = Chrome Custom Tab — ক্লিকেই অ্যাড সামনে */
-                ctAdUp = true
             } else {
-                /* ফোনে কোনো ব্রাউজারই নেই (বিরল) — শেষ ভরসা: AdGuard-WebView মিনি-ব্রাউজার */
+                /* 🚀 ইন-অ্যাপ মোড = AdGuard-স্ক্রিন + Chrome Custom Tab (v7.3 — উপরের বর্ণনা) */
                 val i = Intent(ctx, AdGuardActivity::class.java)
                     .putExtra("url", url)
                     .putExtra("adult", adult)
+                    .putExtra("ct", true)
                 if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(i)
             }
@@ -359,6 +339,19 @@ object Ads {
         try {
             ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
                 .putLong(K_WATCH, RemoteAds.watchSeconds() * 1000L).putLong(K_AWAY, 0L).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /* 🚀 (v7.3) CT-মোডে আংশিক-জমা — গেট পাস/বাতিল না হয়ে AdGuard-স্ক্রিন মরে গেলে (X/ব্যাক/
+       সিস্টেম) যতটা অ্যাড দেখা হলো ততটাই K_WATCH-এ লিখে দাও: পরে ফিরে পপআপ "আরও X সেকেন্ড"
+       ঠিক দেখাবে, প্লে-গেটে জমা-কন্টিনিউ (v5.2 নিয়ম)। */
+    fun adScreenCreditPartial(ctx: Context, creditedMs: Long) {
+        try {
+            val need = RemoteAds.watchSeconds() * 1000L
+            val v = creditedMs.coerceIn(0L, need)
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putLong(K_WATCH, v).putLong(K_AWAY, 0L).apply()
         } catch (_: Exception) {
         }
     }

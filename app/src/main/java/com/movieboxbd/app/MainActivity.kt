@@ -1011,8 +1011,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /* ── 📣 (v7.2) নোটিশ-বার — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক ──
-       মেসেজ লম্বা হলে মার্কি (চোখের সামনে স্লাইড); লিঙ্ক দিলে ট্যাপেই খোলে
+    /* ── 📣 (v7.3) নোটিশ-বার — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক ──
+       স্ট্যাটিক (মালিকের নির্দেশ: স্লাইডার নয়, লেখা এক জায়গায় থাকবে) —
+       লম্বা মেসেজ ২-লাইনে পুরোটা দেখা যায়; লিঙ্ক দিলে ট্যাপেই খোলে
        (টেলিগ্রাম t.me লিঙ্ক হলে টেলিগ্রাম-অ্যাপ, না হলে ব্রাউজার)।
        প্যানেলে অফ বা মেসেজ খালি = বার হোম থেকে উঠে যায়। */
     private fun refreshNoticeBar() {
@@ -1021,8 +1022,6 @@ class MainActivity : AppCompatActivity() {
             noticeBar.visibility = if (on) View.VISIBLE else View.GONE
             if (on) {
                 noticeText.text = RemoteAds.noticeText()
-                /* মার্কি চালু করতে isSelected=true লাগে — প্রতি রেফ্রেশে আবার সেট */
-                noticeText.isSelected = true
             }
         } catch (_: Exception) {
         }

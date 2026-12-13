@@ -23,6 +23,7 @@ class MBXApp : Application() {
     }
 
     private var resumedCount = 0
+    private var startedCount = 0   /* 🛡 (v7.3) জীবিত-অ্যাক্টিভিটি গণক — রিসেন্ট-কিল ধরার জন্য */
 
     override fun onCreate() {
         super.onCreate()
@@ -34,23 +35,31 @@ class MBXApp : Application() {
         /* 🛡 (v6.9) ফোরগ্রাউন্ড-ট্র্যাকিং — ব্যাকএন্ড-চাপ-সচেতন পোলিং এর ভিত্তি */
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityStarted(activity: Activity) {
+                startedCount++
+            }
             override fun onActivityResumed(activity: Activity) {
-                val wasBg = resumedCount == 0
                 resumedCount++
                 appForeground = true
-                /* 🛡 (v7.2) ব্যাকগ্রাউন্ড → সামনে ফিরত — গেট-ক্রেডিট ফ্রেশ:
-                   ইউজার অ্যাপ ছেড়ে ফিরলে পরের ক্লিকে আবার অ্যাড (বাইপাস-বন্ধ)।
-                   সদ্য অ্যাড-ভিজিট (Chrome Custom Tab) থাকলে Ads নিজেই ছাড় দেবে। */
-                if (wasBg) Ads.onAppForeground(this@MBXApp)
             }
             override fun onActivityPaused(activity: Activity) {
                 resumedCount = (resumedCount - 1).coerceAtLeast(0)
                 if (resumedCount == 0) appForeground = false
             }
-            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {
+                startedCount = (startedCount - 1).coerceAtLeast(0)
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                /* 🛡 (v7.3 মালিকের "ঠান্ডা-মাথায়" চূড়ান্ত নিয়ম — রিফ্রেশের মতন):
+                   শেষ অ্যাক্টিভিটিটাও ধ্বংস = ইউজার রিসেন্ট-থেকে-কিল করেছে বা ব্যাক-দিয়ে
+                   সম্পূর্ণ বেরিয়ে গেছে → অ্যাড-গণনা সম্পূর্ণ ফ্রেশ। প্রসেস বাঁচে থাকলেও
+                   (swipe-কিলে প্রসেস অনেক সময় ক্যাশে থাকে) পরের ওপেনে ক্রেডিট ফেরত পাবে না —
+                   প্রথম প্লেতেই পুরো অ্যাড। মিনিমাইজ (অ্যাক্টিভিটি জীবিত) হলে কিছু হয় না। */
+                if (startedCount == 0 && resumedCount == 0) {
+                    Ads.onAppColdStart(this@MBXApp)
+                }
+            }
         })
         val def = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

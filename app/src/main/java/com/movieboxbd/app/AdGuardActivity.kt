@@ -80,6 +80,16 @@ class AdGuardActivity : AppCompatActivity() {
     private val fetchBusy = AtomicInteger(0)
     private lateinit var adCount: TextView
     private lateinit var wv: WebView
+    /* 🚀 (v7.3) Chrome Custom Tab মোড — অ্যাড Chrome-এর আসল ইঞ্জিনে চলে (মালিকের টেস্ট-প্রমাণ:
+       আসল ব্রাউজারে প্রতিবারই অ্যাড আসে, WebView-মিনিব্রাউজারে কালো-পেজ)। আর Ad-বার + ঘড়ি
+       (MovieBoxBD লোগো + "Close in Ns") এই স্ক্রিনেই ফেরত — মালিকের "টাইমিং + টাইম-শেষে
+       অটো-গেট-পাস" নির্দেশ। ঘড়ি চলে শুধু অ্যাড (CT) সামনে থাকার সময়; আগে ফিরে এলে বাকি-সময়
+       দেখায় + "আবার খুলুন" বাটন = টাটকা লিঙ্কে টাটকা ইমপ্রেশন। */
+    private var ctMode = false          /* ইনটেন্ট-এক্সট্রা "ct" — ইন-অ্যাপ মোডের নতুন ইঞ্জিন */
+    private var ctUp = false            /* Chrome Custom Tab এখন উপরে (অ্যাড চোখের সামনে) */
+    private var settled = false         /* গেট-ফলাফল লেখা হয়ে গেছে (complete / aborted) */
+    private var ctUrl: String? = null   /* CT-তে যে লিঙ্ক খোলা */
+    private lateinit var adReopen: TextView
 
     companion object {
         @Volatile var live: AdGuardActivity? = null
@@ -120,6 +130,10 @@ class AdGuardActivity : AppCompatActivity() {
             }
             remainMs -= 250
             if (remainMs <= 0) {
+                /* 🚀 (v7.3) টাইম-শেষ = অটো-গেট-পাস — Chrome উপরে থাকলেও (স্ক্রিন-লুকানো) ঘড়ি
+                   চলতেই থাকে: অ্যাড (CT) সামনে থাকার সময়টাই তো দেখা-সময়। শূন্যে নামলেই
+                   গেট পূর্ণ করে স্ক্রিন নিজে বন্ধ — ইউজার ব্যাক দিলেই সরাসরি ভিডিও। */
+                settled = true
                 Ads.adScreenComplete(this@AdGuardActivity)
                 Ads.notifyAdWatchComplete()   /* এপিসোড-গেটের অটো-সুইচ সিগন্যাল */
                 finish()
@@ -216,15 +230,48 @@ class AdGuardActivity : AppCompatActivity() {
     private fun startCountdown() {
         if (started) return
         started = true
-        Ads.adScreenResume(this)
+        if (!ctMode) Ads.adScreenResume(this)   /* 🚀 CT-মোডে ঘড়ি এখানেই (remainMs) — Ads-জোড়া দরকার নেই */
         paint()
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(blankProbe)
         ui.postDelayed(tick, 250)
     }
 
+    /* 🚀 (v7.3) অ্যাড Chrome Custom Tab-এ খোলো — ক্লিকের ~৩০০ms পরেই Chrome উপরে উঠে
+       আসল অ্যাড দেখায় (এক-লোড, সাথে সাথে)। ব্রাউজার না থাকলে (বিরল) v7.1-এর
+       WebView-ইঞ্জিনই ফলব্যাক — loadNewLink সব পুরনো নিয়মসহ। */
+    private fun openCt() {
+        if (isFinishing || isDestroyed) return
+        val target = ctUrl ?: return
+        if (CtAds.open(this, target)) {
+            ctUp = true
+            adReopen.visibility = View.GONE
+            /* Chrome এখন স্ক্রিন ঢেকে দিয়েছে — ঘড়ি চলতেই থাকবে (CT-মোডে onPause থামায় না);
+               শূন্যে নামলেই tick নিজেই গেট পাস করে স্ক্রিন বন্ধ করবে */
+            ui.removeCallbacks(tick)
+            ui.postDelayed(tick, 250)
+        } else {
+            loadNewLink(target)   /* ব্রাউজার নেই — WebView-ফলব্যাক */
+        }
+    }
+
+    /* 🔁 আগে ফিরে এসে বাকি-সময় বাকি — "আবার খুলুন" = টাটকা লিঙ্কে টাটকা ইমপ্রেশন (পুল-রোটেশন);
+       প্লে-গেটে জমা-কন্টিনিউ (v5.2 নিয়ম) — ঘড়ি শূন্য থেকে নয়, বাকি-সেকেন্ড থেকেই চলবে */
+    private fun reopenCt() {
+        val prev = ctUrl.orEmpty()
+        val next = RemoteAds.nextDirectLink(adult, prev, setOf(prev))
+        if (next.isNotBlank()) ctUrl = next
+        openCt()
+    }
+
     /* 🛡 জীবিত স্ক্রিনেই নতুন লিঙ্ক — Ads.openDirectLink ডাকে (দ্বিতীয় স্ক্রিন স্ট্যাক বন্ধ) */
     fun swapLink(url: String) {
+        /* 🚀 (v7.3) CT-মোডে জীবিত স্ক্রিন = টাটকা লিঙ্কে টাটকা CT */
+        if (ctMode) {
+            ctUrl = url
+            if (!ctUp) openCt()
+            return
+        }
         /* (v7.1) ঘড়ি চলতেই থাকে — শুধু নতুন লিঙ্ক বসে; প্রোব/চেষ্টা-রাজ্য ফ্রেশ */
         attempts = 0
         lastRotateAt = 0L
@@ -241,7 +288,10 @@ class AdGuardActivity : AppCompatActivity() {
     /* ✕/ব্যাক — ঘড়ি শুরুর আগে বেরিয়ে গেলে জমা-সেকেন্ড শূন্য: পরেরবার পুরো সেকেন্ড
        নতুন করে দেখতেই হবে (বাইপাস-বন্ধ) */
     private fun earlyExit() {
-        if (!started) Ads.adScreenAborted(this)
+        if (!started) {
+            settled = true
+            Ads.adScreenAborted(this)
+        }
         finish()
     }
 
@@ -253,9 +303,14 @@ class AdGuardActivity : AppCompatActivity() {
 
         remainMs = Ads.gateRemainingSec(this).coerceIn(1, 60) * 1000L
         adult = intent.getBooleanExtra("adult", Ads.adultNow)
+        /* 🚀 (v7.3) CT-মোড — ইন-অ্যাপ মোডের অ্যাড এখন Chrome Custom Tab-এ (openDirectLink পাঠায়) */
+        ctMode = intent.getBooleanExtra("ct", false)
         adCount = findViewById(R.id.adCount)
         findViewById<TextView>(R.id.adBrand).text = Config.BRAND
         findViewById<ImageButton>(R.id.adCloseBtn).setOnClickListener { earlyExit() }
+        /* 🔁 (v7.3) "আবার খুলুন" — আগে ফিরে এসে বাকি-সময় বাকি থাকলে বোতামটা দেখা যাবে */
+        adReopen = findViewById(R.id.adReopen)
+        adReopen.setOnClickListener { reopenCt() }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = earlyExit()
         })
@@ -378,8 +433,15 @@ class AdGuardActivity : AppCompatActivity() {
         intent.getStringExtra("url")?.let { first ->
             startedAtMs = System.currentTimeMillis()
             triedLinks.clear()
-            freshScreen()
-            loadNewLink(first)
+            if (ctMode) {
+                /* 🚀 (v7.3) CT-মোড — WebView লোড নয়; ~৩০০ms পরেই Chrome Custom Tab উপরে
+                   (Ad-বার + ঘড়ি ততক্ষণে সামনে), টাইম-শেষে অটো-গেট-পাস */
+                ctUrl = first
+                ui.postDelayed({ openCt() }, 300)
+            } else {
+                freshScreen()
+                loadNewLink(first)
+            }
         }
         /* 🆕 (v7.1) ক্লিকের মুহূর্তেই ঘড়ি — অ্যাড আসবে, সেকেন্ড ডাইরেক্ট শুরু (মালিকের নির্দেশ) */
         startCountdown()
@@ -538,8 +600,21 @@ class AdGuardActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (ctUp) {
+            /* 🚀 (v7.3) Chrome থেকে ফিরে এসেছি (অ্যাড এখন চোখের সামনে নেই) — ঘড়ি থামাও;
+               বাকি-সময় "Close in Ns"-এ দেখাও + "আবার খুলুন" বাটন বসাও। ঘড়ি শূন্য হয়ে
+               থাকলে নিচের ব্লকেই গেট পাস হয়ে গেছে (tick লুকানো অবস্থাতেই শেষ করে দিয়েছে)। */
+            ctUp = false
+            ui.removeCallbacks(tick)
+            ui.removeCallbacks(loadGuard)
+            if (started && remainMs > 0) {
+                adReopen.visibility = View.VISIBLE
+                paint()
+            }
+            return
+        }
         if (started) {
-            Ads.adScreenResume(this)     /* ⏱ ঘড়ি চালু থাকলে আবার গোনা শুরু */
+            if (!ctMode) Ads.adScreenResume(this)   /* ⏱ WebView-ফলব্যাকের আগের নিয়ম */
             ui.removeCallbacks(tick)
             ui.postDelayed(tick, 250)
         }
@@ -547,14 +622,20 @@ class AdGuardActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (ctUp) return   /* 🚀 CT-মোডে Chrome উপরে = অ্যাড দেখার সময় — ঘড়ি চলতেই থাকবে */
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
-        Ads.adScreenPause(this)      /* স্ক্রিন লুকালে ঘড়ি থামে — লুকানো সময় গোনা হয় না */
+        if (!ctMode) Ads.adScreenPause(this)   /* স্ক্রিন লুকালে ঘড়ি থামে — লুকানো সময় গোনা হয় না */
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (live === this) live = null   /* মরলেই ট্র্যাকিং খালি */
+        /* 🚀 (v7.3) CT-মোডে গেট-ফলাফল ছাড়াই স্ক্রিন মরলে (X/ব্যাক/সিস্টেম) — যতটা দেখা হলো
+           ততটাই জমা রাখো: পরে ফিরে পপআপ "আরও X সেকেন্ড" ঠিকঠাক দেখাবে (প্লে-গেটে জমা-কন্টিনিউ)। */
+        if (ctMode && started && !settled) {
+            Ads.adScreenCreditPartial(this, RemoteAds.watchSeconds() * 1000L - remainMs)
+        }
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(blankProbe)
