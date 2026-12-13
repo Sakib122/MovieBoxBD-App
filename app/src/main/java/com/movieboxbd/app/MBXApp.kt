@@ -36,8 +36,13 @@ class MBXApp : Application() {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}
             override fun onActivityResumed(activity: Activity) {
+                val wasBg = resumedCount == 0
                 resumedCount++
                 appForeground = true
+                /* 🛡 (v7.2) ব্যাকগ্রাউন্ড → সামনে ফিরত — গেট-ক্রেডিট ফ্রেশ:
+                   ইউজার অ্যাপ ছেড়ে ফিরলে পরের ক্লিকে আবার অ্যাড (বাইপাস-বন্ধ)।
+                   সদ্য অ্যাড-ভিজিট (Chrome Custom Tab) থাকলে Ads নিজেই ছাড় দেবে। */
+                if (wasBg) Ads.onAppForeground(this@MBXApp)
             }
             override fun onActivityPaused(activity: Activity) {
                 resumedCount = (resumedCount - 1).coerceAtLeast(0)

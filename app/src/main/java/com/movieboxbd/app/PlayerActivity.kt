@@ -1062,10 +1062,13 @@ class PlayerActivity : AppCompatActivity() {
             Ads.openEpisodeGateAd(this)   /* 💰 র‍্যান্ডম ডিরেক্ট-লিংক (প্লে-গেটের মতোই) */
             player?.pause()
             showEpGate()
-            /* 🆕 (v6.6) ঘড়ি সত্যিই শূন্যে নামলেই (লোডিং/স্ক্রিন-অফ-সময় নয়) পরের এপিসোড
-               নিজে থেকেই চালু — AdGuard-এর notifyAdWatchComplete() সিগন্যালে। আগে ইউজার
-               অ্যাড-স্ক্রিন থেকে ফিরে আসা পর্যন্ত অপেক্ষা লাগত (সময়ের হিসাবও ভুল ছিল)। */
-            if (!RemoteAds.opensInBrowser()) {
+            /* 🚀 (v7.2) অ্যাড Chrome Custom Tab-এ খুললে ব্রাউজার-মোডের নিয়মই —
+               ফিরে এসে evaluateEpGate() অ্যাডে-কাটা সময় মিলিয়ে সুইচ করবে
+               (CT-তে AdGuard-স্ক্রিন নেই, তাই epGateDone-সিগন্যাল আর প্রযোজ্য নয়)।
+               🛡 AdGuard-WebView ফলব্যাক (ব্রাউজার-বিহীন ফোন) হলে আগের নিয়মই। */
+            if (Ads.ctAdUp) {
+                /* CT — ফিরে-এসে-সুইচ (নিচের evaluateEpGate-ই কাজ করবে) */
+            } else if (!RemoteAds.opensInBrowser()) {
                 epAutoArmed = true
                 Ads.epGateDone = {
                     runOnUiThread {
@@ -1117,12 +1120,14 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (epAwayTs > 0) {
             /* 🌐 ব্রাউজার-মোডে বাইরে-কাটা সময় জমে, তবে ২-মিনিট ক্যাপের ভেতরে —
+               🚀 (v7.2) Chrome Custom Tab-ভিজিটের সময়ও অ্যাড-ভিউ গণ্য —
                অ্যাপ বন্ধ রেখে পরে ফিরে এলে = শূন্য ক্রেডিট (বাইপাস-বন্ধ, Ads.kt-র নিয়মই) */
-            if (RemoteAds.opensInBrowser()) {
+            if (RemoteAds.opensInBrowser() || Ads.ctAdUp) {
                 val cap = maxOf(120_000L, RemoteAds.watchSeconds() * 3000L)
                 val delta = now - epAwayTs
                 if (delta in 1..cap) epWatchMs += delta
             }
+            Ads.markAdVisitResolved()   /* 🚀 CT-ভিজিটের হিসাব শেষ — ফ্ল্যাগ ভাঙো */
             epAwayTs = 0L
         }
         val need = RemoteAds.watchSeconds() * 1000L
@@ -1134,8 +1139,8 @@ class PlayerActivity : AppCompatActivity() {
             Stats.gatePass(this)
             doSwitch(t)
         } else {
-            /* 🛡 (v6.6) ইন-অ্যাপ মোডে রুল-ব্রেক/অনাথ-সময় = শূন্য — আবার খুললে পুরো N সেকেন্ড */
-            if (!RemoteAds.opensInBrowser()) epWatchMs = 0L
+            /* 🛡 (v6.6) WebView-ফলব্যাক/CT-মোডে রুল-ব্রেক/অনাথ-সময় = শূন্য — আবার খুললে পুরো N সেকেন্ড */
+            if (!RemoteAds.opensInBrowser() || Ads.ctAdUp) epWatchMs = 0L
             if (epGateDlg?.isShowing == true) return   /* 🛡 (v6.6) ডায়ালগ বেমাল বসা বন্ধ */
             /* 🆕 (v6.5 মালিকের নির্দেশ) রুল-ব্রেক = জমা শূন্য — আবার খুললে পুরো N সেকেন্ড
                নতুন করে এক নিঃশ্বাসে দেখতেই হবে (আগে-বাতিল করে "আবার খুলুন"-এ বাকি-সেকেন্ড

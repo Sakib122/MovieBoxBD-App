@@ -49,6 +49,12 @@ object RemoteAds {
        প্যানেলের ads-config-এ "open_mode" ফিল্ড আসে — বদলালে চলমান অ্যাপেও সাথে সাথে বসে */
     @Volatile private var openMode = Config.AD_OPEN_MODE
 
+    /* 📣 (v7.2) হোমের নোটিশ-বার — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক (মালিকের নির্দেশ);
+       ডিফল্ট মান Config.kt-তে — প্রথম ফেচের আগেও নোটিশ দেখা যায় */
+    @Volatile private var noticeOn = Config.NOTICE_ON
+    @Volatile private var noticeText = Config.NOTICE_TEXT
+    @Volatile private var noticeLink = Config.NOTICE_LINK
+
     /* 🎲 নো-রিপিট র‍্যান্ডম — শেষ দেখানো লিংক পরপর দুইবার আসে না (মালিকের র‍্যান্ডম সিস্টেম) */
     /* 🎲 True rotation (v7.0 — owner order): shuffled cursor, every click = next link,
        full cycle before any repeat; pool change (panel edit) = fresh shuffle. */
@@ -71,6 +77,9 @@ object RemoteAds {
             posterEveryN = p.getInt("poster_every_n", Config.POSTER_AD_EVERY_N_DEFAULT).coerceIn(2, 50)
             openMode = p.getString("open_mode", Config.AD_OPEN_MODE).orEmpty()
                 .ifBlank { Config.AD_OPEN_MODE }
+            noticeOn = p.getBoolean("notice_on", Config.NOTICE_ON)
+            noticeText = p.getString("notice_text", Config.NOTICE_TEXT).orEmpty()
+            noticeLink = p.getString("notice_link", Config.NOTICE_LINK).orEmpty()
         } catch (_: Exception) {
         }
     }
@@ -108,6 +117,10 @@ object RemoteAds {
                 /* 🛡 v6.2: মালিকের সুইচ — মিনি-ব্রাউজার না ডিফল্ট-ব্রাউজার; অপরিচিত মান এলে inapp */
                 val oMode = j.optString("open_mode", Config.AD_OPEN_MODE).trim()
                     .let { if (it == "browser") "browser" else "inapp" }
+                /* 📣 (v7.2) নোটিশ — প্যানেলের অন/অফ + মেসেজ + লিঙ্ক */
+                val nOn = j.optBoolean("notice_on", Config.NOTICE_ON)
+                val nText = j.optString("notice_text", Config.NOTICE_TEXT).trim().take(200)
+                val nLink = j.optString("notice_link", Config.NOTICE_LINK).trim().take(300)
                 ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putBoolean("gate_enabled", gOn)
                     .putInt("gate_seconds", gSec)
@@ -115,6 +128,9 @@ object RemoteAds {
                     .putBoolean("poster_ad_enabled", pOn)
                     .putInt("poster_every_n", pN)
                     .putString("open_mode", oMode)
+                    .putBoolean("notice_on", nOn)
+                    .putString("notice_text", nText)
+                    .putString("notice_link", nLink)
                     .putString("normal_links", join(nLinks))
                     .putString("adult_links", join(aLinks))
                     .apply()
@@ -125,6 +141,9 @@ object RemoteAds {
                 posterAdEnabled = pOn
                 posterEveryN = pN
                 openMode = oMode
+                noticeOn = nOn
+                noticeText = nText
+                noticeLink = nLink
                 if (nLinks.isNotEmpty()) normalLinks = nLinks
                 if (aLinks.isNotEmpty()) adultLinks = aLinks
             } catch (_: Exception) {
@@ -142,6 +161,11 @@ object RemoteAds {
     fun posterEveryN(): Int = posterEveryN        /* 🎬 v5.1 */
     /* 🛡 v6.2: true মানে মালিক প্যানেল থেকে "ডিফল্ট ব্রাউজারে অ্যাড" সুইচ অন করেছেন */
     fun opensInBrowser(): Boolean = openMode == "browser"
+
+    /* 📣 (v7.2) নোটিশ-বার getters — MainActivity হোমে বসায়; মেসেজ খালি হলেও অফ গণ্য */
+    fun noticeOn(): Boolean = noticeOn && noticeText.isNotBlank()
+    fun noticeText(): String = noticeText
+    fun noticeLink(): String = noticeLink
 
     /* ── 🎲 র‍্যান্ডম ডিরেক্ট-লিংক — নরমাল আর ১৮+ পুল কখনো মেশে না ──
        নরমাল মুভি → শুধু normal_links; ১৮+ মুভি → শুধু adult_links।

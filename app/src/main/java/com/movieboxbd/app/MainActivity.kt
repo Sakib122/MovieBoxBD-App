@@ -63,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchEmpty: View
     private lateinit var searchHint: TextView
     private lateinit var actionsBar: View
+    private lateinit var noticeBar: View          /* 📣 (v7.2) হোমের নোটিশ-বার — প্যানেল-নিয়ন্ত্রিত */
+    private lateinit var noticeText: TextView
 
     /* ── অবস্থা ── */
     private val items = ArrayList<MovieItem>()
@@ -120,6 +122,11 @@ class MainActivity : AppCompatActivity() {
         searchEmpty = findViewById(R.id.searchEmpty)
         searchHint = findViewById(R.id.searchHint)
         actionsBar = findViewById(R.id.actionsBar)
+        /* 📣 (v7.2) নোটিশ-বার — বাঁন্ধুন + প্রথম রেন্ডার (ক্যাশ-করা কনফিগ থেকেই) */
+        noticeBar = findViewById(R.id.noticeBar)
+        noticeText = findViewById(R.id.noticeText)
+        noticeBar.setOnClickListener { openNoticeLink() }
+        refreshNoticeBar()
 
         /* 🅼 MovieBoxBD — "BD" অংশ বেগুনি (নতুন ডিজাইন) */
         findViewById<TextView>(R.id.titleText).text = makeBrandTitle()
@@ -1004,6 +1011,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /* ── 📣 (v7.2) নোটিশ-বার — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক ──
+       মেসেজ লম্বা হলে মার্কি (চোখের সামনে স্লাইড); লিঙ্ক দিলে ট্যাপেই খোলে
+       (টেলিগ্রাম t.me লিঙ্ক হলে টেলিগ্রাম-অ্যাপ, না হলে ব্রাউজার)।
+       প্যানেলে অফ বা মেসেজ খালি = বার হোম থেকে উঠে যায়। */
+    private fun refreshNoticeBar() {
+        try {
+            val on = RemoteAds.noticeOn()
+            noticeBar.visibility = if (on) View.VISIBLE else View.GONE
+            if (on) {
+                noticeText.text = RemoteAds.noticeText()
+                /* মার্কি চালু করতে isSelected=true লাগে — প্রতি রেফ্রেশে আবার সেট */
+                noticeText.isSelected = true
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openNoticeLink() {
+        val link = RemoteAds.noticeLink().trim()
+        if (link.isBlank()) return
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         FloatPlayer.reattach(this)
@@ -1016,6 +1052,8 @@ class MainActivity : AppCompatActivity() {
         beatUi.postDelayed(beatTick, 60_000L)
         homeAdapter?.resumeHero()
         if (tab == NAV_HOME) startHint()
+        /* 📣 (v7.2) প্যানেলে নোটিশ বদলালে হোমে ফিরতেই সেটা বসে */
+        refreshNoticeBar()
         /* 🛡 ফিক্স-প্যাক (মালিকের অভিযোগ: প্যানেলে অ্যাড-সেটিং বদলালে অ্যাপে আসতে
            অনেক লেট হতো — আগে শুধু onCreate-এ টানা হতো) — হোমে ফিরলেই টাটকা
            অ্যাড-কনফিগ টানি: গেট-সেকেন্ড/কুলডাউন/মিনি-ব্রাউজার-সুইচ সব সেকেন্ডেই সেম */

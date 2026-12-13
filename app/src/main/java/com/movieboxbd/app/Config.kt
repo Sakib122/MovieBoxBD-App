@@ -101,6 +101,14 @@ object Config {
        বদলায়; প্যানেলে সেভ না থাকলে এই ডিফল্ট (বন্ধ) চলে। */
     const val POSTER_AD_EVERY_N_DEFAULT = 5
 
+    /* 📣 (v7.2) হোমের নোটিশ-বার — বিল্ট-ইন ডিফল্ট; অ্যাডমিন প্যানেল থেকে অন/অফ + মেসেজ +
+       লিঙ্ক রিমোটলি বদলানো যায় (ads-config এর "notice_on"/"notice_text"/"notice_link")।
+       মেসেজ খালি দিলে বা অফ করলে নোটিশ-বার হোম থেকে উঠে যায়। লিঙ্ক দিলে নোটিশে
+       ট্যাপ করলেই সেটা খোলে (টেলিগ্রাম/ওয়েব — যা-ই হোক)। */
+    const val NOTICE_ON = true
+    const val NOTICE_TEXT = "সবাই আমাদের টেলিগ্রাম চ্যানেলে জয়েন করুন।"
+    const val NOTICE_LINK = "https://t.me/+KFp7IV7VnzY5NzBl"
+
     /* ── 🎬 ডাউনলোড করা ফাইলের নামের শুরুতে এই ব্র্যান্ড বসবে ──
        যেমন: "MovieBoxBD.xyz — Kill Zone (2026) [720p WEB-DL]" ── */
     const val BRAND = "MovieBoxBD.xyz"
