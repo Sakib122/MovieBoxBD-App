@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.8)'
+        description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.9)'
         required: false
-        default: '6.8'
+        default: '6.9'
       version_code:
-        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.8 = 38; আপডেট-চেক এটাই মেলায়)'
+        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v6.9 = 39; আপডেট-চেক এটাই মেলায়)'
         required: false
-        default: '38'
+        default: '39'
       admin_version:
         description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
         required: false
