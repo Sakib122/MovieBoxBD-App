@@ -104,6 +104,22 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <!-- 🎬 (v7.6) লোড-স্ট্যাটাস — অ্যাড নেটওয়ার্ক থেকে আসা পর্যন্ত ব্র্যান্ডেড
+             মেসেজ; পেজ রেন্ডার শুরু হলেই কোড থেকে লুকায়। খালি কালো/সাদা স্ক্রিন নিষেধ। -->
+        <TextView
+            android:id="@+id/adStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:alpha="0.85"
+            android:drawableTop="@android:drawable/ic_popup_sync"
+            android:drawablePadding="12dp"
+            android:gravity="center"
+            android:text="বিজ্ঞাপন লোড হচ্ছে…"
+            android:textColor="#C9D4E8"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/adReopen"
             android:layout_width="wrap_content"
