@@ -3,7 +3,10 @@ package com.movieboxbd.app
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.webkit.WebView
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -32,6 +35,12 @@ class MBXApp : Application() {
         Ads.onAppColdStart(this)
         /* 🔔 v6.0.3 — ইনস্ট্যান্ট-নোটিফিকেশন সার্ভিস (অ্যাডমিন রিপ্লাই + রিকোয়েস্ট-উত্তর) */
         NotifyService.start(this)
+        /* 🚀 (v7.5 মালিকের "১০০% ইন-অ্যাপ স্মুথ অ্যাড" নির্দেশ) WebView-ওয়ার্ম-আপ —
+           Chromium রেন্ডারার-প্রসেস + নেটওয়ার্ক-স্ট্যাক অ্যাপ-স্টার্টেই গরম হয়ে থাকে;
+           তাই প্রথম গেট-ক্লিকেই অ্যাড-পেজ সাথে সাথে রেন্ডার — কালো/সাদা অপেক্ষার
+           স্ক্রিন বা বাফারিং অনুভবই হয় না। ওয়ার্ম ওয়েবভিউটা ৬ সেকেন্ড পরে মুছে
+           ফেলা হয় — মেমোরি ফিরে যায় (রেন্ডারার-প্রসেস কিছুক্ষণ পুলে গরম থাকে)। */
+        warmWebView()
         /* 🛡 (v6.9) ফোরগ্রাউন্ড-ট্র্যাকিং — ব্যাকএন্ড-চাপ-সচেতন পোলিং এর ভিত্তি */
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
@@ -71,6 +80,34 @@ class MBXApp : Application() {
             } catch (_: Exception) {
             }
             def?.uncaughtException(t, e)
+        }
+    }
+
+    /* 🚀 (v7.5) WebView-ওয়ার্ম-আপ — প্রথম ইন-অ্যাপ অ্যাড-গেট স্মুথ (উপরের বর্ণনা)
+       🚨 (v7.6) ওয়ার্ম-আপে resumeTimers() ডাকা হয় — v7.4/v7.5-এর অ্যাড-স্ক্রিনের
+       pauseTimers() প্রসেস-গ্লোবাল ফ্রিজ বসিয়ে দিত (২য় ক্লিকে কালো স্ক্রিনের মূল কারণ);
+       অ্যাপ-স্টার্টেই ওই ফ্রিজ তুলে দিচ্ছি — JS/মিডিয়া/রেন্ডার-টাইমার স্বাভাবিক। */
+    private val ui = Handler(Looper.getMainLooper())
+
+    private fun warmWebView() {
+        try {
+            ui.postDelayed({
+                var w: WebView? = null
+                try {
+                    w = WebView(this)
+                    /* ♻️ গ্লোবাল টাইমার-স্ট্যাক নিশ্চিত চালু — পুরনো ভার্সনের ফ্রিজ থাকলেও কাটে */
+                    try { w.resumeTimers() } catch (_: Exception) { }
+                    w.settings.javaScriptEnabled = true
+                    w.settings.domStorageEnabled = true
+                    /* খালি পেজ — শুধু রেন্ডারার/নেটওয়ার্ক-স্ট্যাক গরম করার কাজ */
+                    w.loadData("<html><body></body></html>", "text/html", "utf-8")
+                } catch (_: Exception) {
+                }
+                ui.postDelayed({
+                    try { w?.destroy() } catch (_: Exception) { }
+                }, 6_000)
+            }, 1_500)
+        } catch (_: Exception) {
         }
     }
 }

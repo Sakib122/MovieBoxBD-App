@@ -51,9 +51,26 @@ import java.util.concurrent.atomic.AtomicInteger
  *  ⑥ 🍭 সাদা-পেজ অসম্ভব — ওয়েবভিউর ব্যাকগ্রাউন্ড ডার্ক (#0A0F18); ফেইল-বক্স নেই; ঘড়ি শেষে
  *     স্ক্রিন নিজেই বন্ধ।
  *
+ *  🛡 নতুন (v7.4 মালিকের "ফুল-অ্যাড বাধ্যতামূলক" নির্দেশ) — মাঝপথে ✕/ব্যাক দিলে যতটুকু
+ *  দেখা হলো সব বাতিল: জমা-সেকেন্ড শূন্য, Chrome-ফেরতে ঘড়িও পুরো N সেকেন্ডে রিসেট।
+ *  অ্যাড শূন্য (০) থেকে পুরোটা দেখা না হওয়া পর্যন্ত মুভি/ডাউনলোড কিছুই চলবে না —
+ *  ফিরে-এলেই "বিজ্ঞাপন বাতিল — আবার দেখুন" পপআপ।
+ *
+ *  🚀 নতুন (v7.5 মালিকের "১০০% ইন-অ্যাপ" চূড়ান্ত নির্দেশ) — Chrome Custom Tab সম্পূর্ণ
+ *  বাদ: অ্যাড এখন সবসময় এই স্ক্রিনের WebView-ইঞ্জিনেই (v7.1 Chrome-Clone ইঞ্জিন) চলবে —
+ *  অ্যাপের ভেতরে, ডার্ক-ব্যাকগ্রাউন্ড, কালো/সাদা স্কিন নেই, বাফারিং নেই। টাইম-শেষে
+ *  🔊 টং-সাউন্ড + অটো-গেট-পাস। MBXApp-এ WebView-ওয়ার্ম-আপ — প্রথম গেট-ক্লিকেই স্মুথ।
+ *
+ *  🚨 নতুন (v7.6 "Unlimited Sequential Ad Loading" — ২য়/৩য় ক্লিকে কালো-স্ক্রিন বাগ ফিক্স):
+ *  রুট-কজ: onDestroy-এর pauseTimers() প্রসেস-গ্লোবাল — প্রথম অ্যাড বন্ধ করাই অ্যাপের
+ *  সব WebView-এর JS/মিডিয়া-টাইমার চিরতরে ফ্রিজ করত → পরের ক্লিকে পেজ খালি শেল (কালো)।
+ *  ফিক্স: ① pauseTimers() সম্পূর্ণ বাদ ② প্রতি স্ক্রিনে ডিফেন্সিভ resumeTimers() ③ রোটেশন
+ *  অসীম-চক্র (পুল শেষ → tried-রিসেট → আবার; এক-লিংক পুলে রিবাস্ট-রিলোড) ④ লোড-দশায়
+ *  ব্র্যান্ডেড "বিজ্ঞাপন লোড হচ্ছে…" স্ট্যাটাস — খালি কালো/সাদা এরিয়া অসম্ভব।
+ *  প্রতি ক্লিকে অ্যাড-লোড সম্পূর্ণ স্বাধীন — ১ম, ২য়, ৩য়… সব ক্লিকে নতুন অ্যাড।
+ *
  *  আগের নিয়ম অক্ষত: Ad-বার, ✕/ব্যাকে আগে-গেলে পপআপ + শূন্য-থেকে-রিস্টার্ট, নরমাল/১৮+
- *  লিঙ্ক-পুল কখনো মেশে না, জীবিত স্ক্রিনে দ্বিতীয় অ্যাড-স্ক্রিন খোলে না, ব্রাউজার-মোড
- *  (open_mode="browser") আগের মতোই ডিফল্ট-ব্রাউজারে খোলে।
+ *  লিঙ্ক-পুল কখনো মেশে না, জীবিত স্ক্রিনে দ্বিতীয় অ্যাড-স্ক্রিন খোলে না।
  */
 
 class AdGuardActivity : AppCompatActivity() {
@@ -66,8 +83,7 @@ class AdGuardActivity : AppCompatActivity() {
     private var probesLeft = 0           /* 🔍 এই পেজে আর কতবার প্রোব করা যাবে */
     private var finishedOk = false       /* মূল-পেজের লোড শেষ হয়েছে (এরর-পেজ নয়) */
     private var finishedAt = 0L          /* লোড-শেষের সময় (স্থির-যাচাইয়ে লাগবে) */
-    private var attempts = 0             /* 🔄 কয়টা লিংকে চেষ্টা হলো (১ম = মূল লিংক) */
-    private var startedAtMs = 0L         /* ⏱ এই অ্যাড-স্ক্রিন মোট কবে খুললো (রোটেশন-বাজেট) */
+    private var startedAtMs = 0L         /* ⏱ এই অ্যাড-স্ক্রিন মোট কবে খুললো */
     private var loadAt = 0L              /* এই লিঙ্ক কবে লোড শুরু হলো (টাইমআউট-যাচাই) */
     private var lastRotateAt = 0L        /* দুই-কলব্যাক ডিবাউন্স — একই ফেইলে একবারই রোটেশন */
     private var failedUrl: String? = null /* যে লিঙ্কে লোড-ফেইল — ওই এরর-পেজের onPageFinished ঘড়ি চালু করবে না */
@@ -90,13 +106,15 @@ class AdGuardActivity : AppCompatActivity() {
     private var settled = false         /* গেট-ফলাফল লেখা হয়ে গেছে (complete / aborted) */
     private var ctUrl: String? = null   /* CT-তে যে লিঙ্ক খোলা */
     private lateinit var adReopen: TextView
+    private lateinit var adStatus: TextView   /* 🎬 (v7.6) লোড-দশার ব্র্যান্ডেড স্ট্যাটাস */
 
     companion object {
         @Volatile var live: AdGuardActivity? = null
 
         /* ⏱ গেট-কনস্ট্যান্ট (v6.9 — মালিকের "১০ সেকেন্ডে অ্যাড" নির্দেশ অনুযায়ী টাইট) */
         private const val LOAD_TIMEOUT_MS = 8_000L          /* এক লিংকে সর্বোচ্চ ৮ সেকেন্ড */
-        private const val MAX_ROTATE_ATTEMPTS = 8           /* পুলের ৫টা লিংক পর্যন্ত */
+        /* ♾️ (v7.6) MAX_ROTATE_ATTEMPTS বাদ — রোটেশন এখন অসীম-চক্র; খালি পুলে
+           tried-রিসেট করে আবার ঘোরা হয়, তাই চেষ্টা-ক্যাপ আর দরকার নেই */
         private const val PROBE_FIRST_MS = 700L             /* 🔍 প্রথম প্রোব */
         private const val PROBE_INTERVAL_MS = 700L          /* 🔍 পরের প্রতিটা প্রোব */
         private const val PROBE_MAX = 4                     /* 🔍 মোট ৪ বার (~২.৮ সে) — ধীর অ্যাড-পেজও বাঁচে */
@@ -130,10 +148,12 @@ class AdGuardActivity : AppCompatActivity() {
             }
             remainMs -= 250
             if (remainMs <= 0) {
-                /* 🚀 (v7.3) টাইম-শেষ = অটো-গেট-পাস — Chrome উপরে থাকলেও (স্ক্রিন-লুকানো) ঘড়ি
-                   চলতেই থাকে: অ্যাড (CT) সামনে থাকার সময়টাই তো দেখা-সময়। শূন্যে নামলেই
-                   গেট পূর্ণ করে স্ক্রিন নিজে বন্ধ — ইউজার ব্যাক দিলেই সরাসরি ভিডিও। */
+                /* 🚀 (v7.5) টাইম-শেষ = 🔊 টং-সাউন্ড + অটো-গেট-পাস — ইউজার অ্যাপের ভেতরেই
+                   দেখছে, ঘড়ি শূন্যে নামলেই টং বাজবে + এক বিট পরে স্ক্রিন নিজে বন্ধ,
+                   গেট পাস — ইউজার সরাসরি ভিডিও। (আগে টং শুধু বাইরের-ব্রাউজার-যুগে ছিল,
+                   v7.3-এ শিডিউল-কল বাদ পড়ে মরা কোড হয়ে গিয়েছিল — এখন আবার জীবন্ত) */
                 settled = true
+                try { GateSignal.fire(this@AdGuardActivity) } catch (_: Exception) { }
                 Ads.adScreenComplete(this@AdGuardActivity)
                 Ads.notifyAdWatchComplete()   /* এপিসোড-গেটের অটো-সুইচ সিগন্যাল */
                 finish()
@@ -180,11 +200,10 @@ class AdGuardActivity : AppCompatActivity() {
                     probesLeft--
                     if (probesLeft > 0) {
                         ui.postDelayed(blankProbe, PROBE_INTERVAL_MS)
-                    } else if (attempts < MAX_ROTATE_ATTEMPTS) {
-                        /* খালি-শেল নিশ্চিত — পরের লিঙ্কে; ঘড়ি চলেই থাকে */
+                    } else {
+                        /* 🔄 (v7.6) খালি-শেল নিশ্চিত — পরের লিঙ্কে; ক্যাপ নেই, ঘড়ি চলেই থাকে */
                         rotate(currentUrl, true)
                     }
-                    /* সব চেষ্টা শেষ — ঘড়ি তো চলছেই; ইউজার আটকায় না */
                 }
             }
         } catch (_: Exception) {
@@ -199,11 +218,17 @@ class AdGuardActivity : AppCompatActivity() {
         if (now - lastRotateAt < 400) return
         lastRotateAt = now
         val cur = stripBust(currentUrl)?.trim().orEmpty()
-        attempts++
         triedLinks.add(cur)
-        val next = if (attempts > MAX_ROTATE_ATTEMPTS) ""
-        else RemoteAds.nextDirectLink(adult, cur, triedLinks)
-        if (next.isBlank()) return   /* পুল শেষ — ঘড়ি তো চলছেই, ইউজার আটকায় না */
+        var next = RemoteAds.nextDirectLink(adult, cur, triedLinks)
+        /* ♾️ (v7.6) পুল শেষ — চক্র শুরু থেকে আবার: tried-তালিকা পুরো খালি করে নতুন রাউন্ড
+           (নতুন cb= ট্যাগে টাটকা রিকোয়েস্ট; ব্যর্থ লিঙ্কও দ্বিতীয় রাউন্ডে ফিরে পারে)।
+           এক-লিংক পুলে ওই লিঙ্কই রিবাস্ট-রিলোড — রোটেশন কখনো হাল ছাড়ে না। */
+        if (next.isBlank()) {
+            triedLinks.clear()
+            next = RemoteAds.nextDirectLink(adult, cur, triedLinks)
+            if (next.isBlank() && cur.isNotBlank()) next = cur   /* পুল = শুধু এই লিঙ্ক */
+        }
+        if (next.isBlank()) return   /* পুল একদম খালি (প্যানেল-কনফিগ নেই) — ঘড়ি তো চলছেই */
         failedUrl = (failed ?: "").trim().ifEmpty { currentUrl?.trim() }
         loadNewLink(next)
     }
@@ -219,6 +244,9 @@ class AdGuardActivity : AppCompatActivity() {
         contentOk = false
         probesLeft = 0
         progressNow = 0
+        /* 🎬 (v7.6) লোড-দশা স্পষ্ট — অ্যাড নেটওয়ার্ক থেকে আসার মুহূর্ত পর্যন্ত ব্র্যান্ডেড
+           স্ট্যাটাস দেখাও; খালি কালো/সাদা এরিয়া অসম্ভব। রেন্ডার শুরু হলেই লুকায় (নিচে)। */
+        try { adStatus.visibility = View.VISIBLE } catch (_: Exception) { }
         wv.loadUrl(load)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(blankProbe)
@@ -273,7 +301,6 @@ class AdGuardActivity : AppCompatActivity() {
             return
         }
         /* (v7.1) ঘড়ি চলতেই থাকে — শুধু নতুন লিঙ্ক বসে; প্রোব/চেষ্টা-রাজ্য ফ্রেশ */
-        attempts = 0
         lastRotateAt = 0L
         finishedOk = false
         finishedAt = 0L
@@ -311,6 +338,8 @@ class AdGuardActivity : AppCompatActivity() {
         /* 🔁 (v7.3) "আবার খুলুন" — আগে ফিরে এসে বাকি-সময় বাকি থাকলে বোতামটা দেখা যাবে */
         adReopen = findViewById(R.id.adReopen)
         adReopen.setOnClickListener { reopenCt() }
+        /* 🎬 (v7.6) লোড-স্ট্যাটাস — অ্যাড রেন্ডার হওয়া পর্যন্ত "বিজ্ঞাপন লোড হচ্ছে…" বসে থাকে */
+        adStatus = findViewById(R.id.adStatus)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = earlyExit()
         })
@@ -318,6 +347,11 @@ class AdGuardActivity : AppCompatActivity() {
         adCount.text = "লোড হচ্ছে…"
 
         wv = findViewById(R.id.adWeb)
+        /* 🚨 (v7.6 রুট-কজ ফিক্স) ডিফেন্সিভ resumeTimers() — পুরনো v7.4/v7.5-এর pauseTimers()
+           প্রসেস-গ্লোবাল ফ্রিজ বসিয়ে দিয়েছিল; আপগ্রেড করা ফোনে প্রথম অ্যাড-ক্লিকেই ওই ফ্রিজ
+           তুলে দিচ্ছি — জেএস/মিডিয়া/রেন্ডার-টাইমার স্বাভাবিক গতিতে ফেরে, অ্যাড লোড হয়।
+           (নতুন ইনস্টলে ক্ষতি নেই — resumeTimers আন-ফ্রিজড অবস্থায় no-op) */
+        try { wv.resumeTimers() } catch (_: Exception) { }
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -428,6 +462,11 @@ class AdGuardActivity : AppCompatActivity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progressNow = newProgress   /* রেন্ডার-গেটের যাচাইয়ে লাগবে */
                 findViewById<ProgressBar>(R.id.adProgress).progress = newProgress
+                /* 🎬 (v7.6) পেজ আসতে শুরু করেছে (≥৪০%) — লোড-স্ট্যাটাস সরিয়ে দাও;
+                   এরপর খালি শেল ধরা পড়লে probeBlank রোটেশনে আবার বসিয়ে দেবে */
+                if (newProgress >= 40) {
+                    try { adStatus.visibility = View.GONE } catch (_: Exception) { }
+                }
             }
         }
         intent.getStringExtra("url")?.let { first ->
@@ -601,15 +640,16 @@ class AdGuardActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (ctUp) {
-            /* 🚀 (v7.3) Chrome থেকে ফিরে এসেছি (অ্যাড এখন চোখের সামনে নেই) — ঘড়ি থামাও;
-               বাকি-সময় "Close in Ns"-এ দেখাও + "আবার খুলুন" বাটন বসাও। ঘড়ি শূন্য হয়ে
-               থাকলে নিচের ব্লকেই গেট পাস হয়ে গেছে (tick লুকানো অবস্থাতেই শেষ করে দিয়েছে)। */
+            /* 🛡 (v7.4 মালিকের ফুল-অ্যাড নিয়ম) Chrome থেকে সময়ের আগে ফিরে এসেছি = রুল-ব্রেক:
+               যতটুকু অ্যাড দেখা হলো সব বাতিল — ঘড়ি আবার পুরো N সেকেন্ড (০ থেকে) বসে যাবে।
+               "আবার খুলুন" চাপলে টাটকা লিঙ্কে টাটকা অ্যাড, শূন্য থেকে পুরোটা দেখতেই হবে। */
             ctUp = false
             ui.removeCallbacks(tick)
             ui.removeCallbacks(loadGuard)
             if (started && remainMs > 0) {
+                remainMs = Ads.gateRemainingSec(this).coerceIn(1, 60) * 1000L
                 adReopen.visibility = View.VISIBLE
-                paint()
+                adCount.text = "বাতিল! আবার দিলে ${RemoteAds.watchSeconds()} সেকেন্ড ০ থেকে"
             }
             return
         }
@@ -631,21 +671,26 @@ class AdGuardActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (live === this) live = null   /* মরলেই ট্র্যাকিং খালি */
-        /* 🚀 (v7.3) CT-মোডে গেট-ফলাফল ছাড়াই স্ক্রিন মরলে (X/ব্যাক/সিস্টেম) — যতটা দেখা হলো
-           ততটাই জমা রাখো: পরে ফিরে পপআপ "আরও X সেকেন্ড" ঠিকঠাক দেখাবে (প্লে-গেটে জমা-কন্টিনিউ)। */
-        if (ctMode && started && !settled) {
-            Ads.adScreenCreditPartial(this, RemoteAds.watchSeconds() * 1000L - remainMs)
+        /* 🛡 (v7.4 মালিকের ফুল-অ্যাড নিয়ম) গেট-ফলাফল ছাড়াই স্ক্রিন মরলে (✕/ব্যাক/সিস্টেম) —
+           যতটুকু অ্যাড দেখা হলো সব বাতিল: জমা-সেকেন্ড শূন্য। পরেরবার অ্যাড শূন্য (০) থেকে
+           পুরো N সেকেন্ড নতুন করে দেখতেই হবে — মাঝপথে ব্যাক দিয়ে বাকি-সময় থেকে চালানোর
+           বাইপাস এখন সম্পূর্ণ বন্ধ (CT + WebView-ফলব্যাক দুই মোডেই)। */
+        if (started && !settled) {
+            Ads.adScreenAborted(this)
         }
         ui.removeCallbacks(tick)
         ui.removeCallbacks(loadGuard)
         ui.removeCallbacks(blankProbe)
         /* 🔇 স্ক্রিন বন্ধ হলেই ওয়েবভিউয়ের সব মিডিয়া জোর করে থামাও:
-           ① ব্ল্যাঙ্ক-লোড + পজ ② pauseTimers (সব ওয়েবভিউয়ের মিডিয়া/জেএস টাইমার গ্লোবাল বন্ধ)
-           ③ ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ পেছনে টিকে থাকতে পারবে না। */
+           ① ব্ল্যাঙ্ক-লোড + পজ ② ভিউ-ট্রি থেকে বাদ দিয়ে ডেস্ট্রয় — অ্যাডের কোনো শব্দ
+           পেছনে টিকে থাকতে পারবে না।
+           🚨 (v7.6 রুট-কজ ফিক্স) pauseTimers() এখন এখানে সম্পূর্ণ বাদ — ওটা প্রসেস-গ্লোবাল:
+           এক অ্যাড-স্ক্রিন বন্ধ হলে অ্যাপের সব WebView-এর JS/মিডিয়া/রেন্ডার-টাইমার চিরতরে
+           ফ্রিজ হয়ে যেত → পরের ক্লিকে অ্যাড-পেজ খালি শেল (কালো স্ক্রিন)। onPause()+destroy
+           এই স্ক্রিনের মিডিয়া থামানোর জন্য যথেষ্ট; গ্লোবাল সুইচ আর ছোঁয়া হয় না। */
         try {
             wv.loadUrl("about:blank")
             wv.onPause()
-            wv.pauseTimers()
         } catch (_: Exception) {
         }
         try {
