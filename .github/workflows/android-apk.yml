@@ -12,11 +12,11 @@ on:
       version:
         description: '🏷️ ভার্সন নম্বর — ইউজার-অ্যাপের (যেমন: 6.9)'
         required: false
-        default: '7.3'
+        default: '7.6'
       version_code:
-        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v7.3 = 43; আপডেট-চেক এটাই মেলায়)'
+        description: '🔢 versionCode — আগেরটার চেয়ে বড় রাখো (v7.6 = 46; আপডেট-চেক এটাই মেলায়)'
         required: false
-        default: '43'
+        default: '46'
       admin_version:
         description: '🏷️ অ্যাডমিন APK-র ভার্সন নাম (যেমন: 1.0)'
         required: false
