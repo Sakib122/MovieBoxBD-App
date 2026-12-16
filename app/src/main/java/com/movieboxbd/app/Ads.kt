@@ -291,12 +291,20 @@ object Ads {
                 if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(i)
                 ctAdUp = true
+                /* 🔊 (v7.7 মালিকের Default-মোড নির্দেশ) ব্রাউজারে অ্যাড = অ্যাপের চোখে
+                   ঘড়ি নেই — watchSeconds পরে 🔊 টং-সাউন্ড + 💓 ভাইব্রেট: "সময় শেষ,
+                   এখন ব্যাক"। অ্যাপে ফিরলেই onGateResume/GateSignal.cancel বাতিল করে;
+                   সামন্য গ্রেস (৪০০ms) — নেটওয়ার্ক-ল্যাগে টং আগে বাজার বিভ্রান্তি বন্ধ। */
+                GateSignal.schedule(ctx, RemoteAds.watchSeconds() * 1000L + 400L)
             } else {
-                /* 🚀 ইন-অ্যাপ মোড = AdGuard-স্ক্রিন + Chrome Custom Tab (v7.3 — উপরের বর্ণনা) */
+                /* 🚀 (v7.7) ইন-অ্যাপ মোড = AdGuard-স্ক্রিনের v7.6 WebView-ইঞ্জিন — Chrome
+                   Custom Tab ("ct") সম্পূর্ণ বাদ: অ্যাড এখন সবসময় অ্যাপের ভেতরেই,
+                   ডার্ক-ব্যাকগ্রাউন্ড + ব্র্যান্ডেড লোড-স্ট্যাটাস + অসীম রোটেশন।
+                   (আগে ct=true দিয়ে Chrome খুলত — ZIP-বিল্ড "সরাসরি ক্রোমে যাচ্ছে"
+                   বাগের মূল কারণ ছিল এই রাউটটাই) */
                 val i = Intent(ctx, AdGuardActivity::class.java)
                     .putExtra("url", url)
                     .putExtra("adult", adult)
-                    .putExtra("ct", true)
                 if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(i)
             }

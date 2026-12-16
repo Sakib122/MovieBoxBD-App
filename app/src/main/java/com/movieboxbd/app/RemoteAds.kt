@@ -160,7 +160,9 @@ object RemoteAds {
     fun posterAdOn(): Boolean = posterAdEnabled   /* 🎬 v5.1 */
     fun posterEveryN(): Int = posterEveryN        /* 🎬 v5.1 */
     /* 🛡 v6.2: true মানে মালিক প্যানেল থেকে "ডিফল্ট ব্রাউজারে অ্যাড" সুইচ অন করেছেন */
-    fun opensInBrowser(): Boolean = openMode == "browser"
+    /* 🛡 (v7.7) প্যানেল "inapp"/"browser" পাঠায়; বোনাস-এলিয়াস "default"-ও ব্রাউজার-মোড গণ্য —
+   ভবিষ্যৎ প্যানেল-ভ্যালুতেও দুই-মোড সুইচ ভাঙবে না */
+    fun opensInBrowser(): Boolean = openMode == "browser" || openMode == "default"
 
     /* 📣 (v7.2) নোটিশ-বার getters — MainActivity হোমে বসায়; মেসেজ খালি হলেও অফ গণ্য */
     fun noticeOn(): Boolean = noticeOn && noticeText.isNotBlank()
