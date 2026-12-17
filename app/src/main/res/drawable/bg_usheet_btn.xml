@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🚀 (v7.8) বড় আপডেট-বাটন — টিল গ্রেডিয়েন্ট, গোল ২৬dp -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="0" android:startColor="#1FBBD9" android:endColor="#0E9AC0" />
+    <corners android:radius="26dp" />
+</shape>

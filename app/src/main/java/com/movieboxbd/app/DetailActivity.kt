@@ -386,6 +386,9 @@ class DetailActivity : AppCompatActivity() {
                 if (state == Player.STATE_READY) {
                     if (startPos > 0) p.seekTo(startPos)
                     p.play()
+                    /* 🔊 (v7.9) সাউন্ড-বুস্ট — মিনি-প্লেয়ারের READY-তেও +6 dB গেইন বসে;
+                       এই প্লেয়ারই পরে ফুলস্ক্রিনে হ্যান্ডঅফ হলেও বুস্ট থাকবে */
+                    VolumeBoost.attach(p)
                 }
                 if (state == Player.STATE_ENDED) autoNext()
             }
@@ -764,6 +767,8 @@ class DetailActivity : AppCompatActivity() {
 
     private fun releaseMini() {
         ui.removeCallbacks(tick)
+        /* 🔊 (v7.9) রিলিজের আগে বুস্ট-ইফেক্ট বন্ধ (অডিও-সেশন মরে যাচ্ছে) */
+        VolumeBoost.detach()
         player?.release()
         player = null
         pv.player = null

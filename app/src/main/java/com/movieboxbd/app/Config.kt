@@ -109,6 +109,12 @@ object Config {
     const val NOTICE_TEXT = "সবাই আমাদের টেলিগ্রাম চ্যানেলে জয়েন করুন।"
     const val NOTICE_LINK = "https://t.me/+KFp7IV7VnzY5NzBl"
 
+    /* ══════════════ 🔊 সাউন্ড-বুস্টার (v8.0) ══════════════
+       প্লেয়ারের "⚡ Booster" স্লাইডারের ম্যাক্স (dB)। প্যানেলের ads-config-এ
+       "booster_max": 10 জাতীয় ফিল্ড দিলে ওটা জিতে যাবে (রিমোট-কন্ট্রোল);
+       এখানে শুধু ডিফল্ট। নিরাপদ রেঞ্জ 0–20 (২০ dB-র ওপরে ক্লিপিং হয়)।  */
+    const val BOOSTER_MAX_DB = 12
+
     /* ── 🎬 ডাউনলোড করা ফাইলের নামের শুরুতে এই ব্র্যান্ড বসবে ──
        যেমন: "MovieBoxBD.xyz — Kill Zone (2026) [720p WEB-DL]" ── */
     const val BRAND = "MovieBoxBD.xyz"

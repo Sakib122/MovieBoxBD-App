@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🔔 (v7.9) ফ্রেন্ড-স্টাইল রিচ নোটিফিকেশন-কার্ড (RemoteViews):
+     বাঁয়ে পোস্টার, ডানে সায়ান "NEW ON MOVIEBOXBD" লেবেল + বোল্ড মুভি-টাইটেল +
+     সাবটেক্সট, নিচে ফুল-উইডথ সায়ান "▶ Watch now" পিল-বাটন।
+     শুধু RemoteViews-সেফ ভিউ ব্যবহার করা হয়েছে (LinearLayout/ImageView/TextView/Button)। -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nroot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/notif_card_bg"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/npost"
+            android:layout_width="96dp"
+            android:layout_height="128dp"
+            android:scaleType="centerCrop"
+            android:contentDescription="poster" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/nlabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#3BD6E8"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08"
+                android:textAllCaps="true" />
+
+            <TextView
+                android:id="@+id/ntitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium" />
+
+            <TextView
+                android:id="@+id/nsub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#A6ABB3"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/nbtn"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/notif_btn_bg"
+        android:text="▶  Watch now"
+        android:textColor="#082A32"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:stateListAnimator="@null" />
+</LinearLayout>

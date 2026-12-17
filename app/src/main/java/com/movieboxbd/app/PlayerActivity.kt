@@ -1,13 +1,22 @@
 package com.movieboxbd.app
 
+import android.app.PictureInPictureParams
+import android.app.PendingIntent
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Rational
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -16,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -92,6 +102,28 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnMSpeed: TextView
     private lateinit var btnMAudio: TextView
     private lateinit var btnMScale: TextView
+
+    /* 📺⚡ (v8.0) ফ্রেন্ড-স্টাইল ফুলস্ক্রিন-কন্ট্রোল: PiP-ফ্লোটিং-উইন্ডো + সাবটাইটেল
+       (CC) টগল + সাউন্ড-বুস্টার — উপরের বারে (টপ-রো ভরে যায় না, নিচের চিপ-সারিও না) */
+    private lateinit var btnMPip: ImageButton
+    private lateinit var btnMSub: ImageButton
+    private lateinit var btnMBoost: ImageButton
+
+    /* 📺 (v8.0) PiP-উইন্ডোর রিমোট-অ্যাকশন — সিস্টেম ব্রডকাস্ট পাঠায়, এই রিসিভার ধরে */
+    private val ACT_PIP_PLAY = "mbx.pip.PLAY_PAUSE"
+    private val ACT_PIP_REW = "mbx.pip.REW10"
+    private val ACT_PIP_FWD = "mbx.pip.FWD10"
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, i: Intent?) {
+            when (i?.action) {
+                ACT_PIP_PLAY -> player?.let { p -> p.playWhenReady = !p.playWhenReady }
+                ACT_PIP_REW -> player?.let { p -> p.seekTo(maxOf(0L, p.currentPosition - 10_000L)) }
+                ACT_PIP_FWD -> player?.let { p -> p.seekTo(p.currentPosition + 10_000L) }
+            }
+            if (Build.VERSION.SDK_INT >= 26) updatePipActions()
+        }
+    }
     private lateinit var lockLayer: View
     /* 🎬 মাঝের ⏪10 ▶/⏸ ⏩10 (v3.5 — মালিকের নির্দেশে ফিরে এলো) + ⏮ ⏭ প্রিভিয়াস/নেক্সট (v3.6) */
     private lateinit var btnPRew: ImageButton
@@ -242,6 +274,10 @@ class PlayerActivity : AppCompatActivity() {
         btnMSpeed = findViewById(R.id.btnMSpeed)
         btnMAudio = findViewById(R.id.btnMAudio)
         btnMScale = findViewById(R.id.btnMScale)
+        btnMPip = findViewById(R.id.btnMPip)
+        btnMSub = findViewById(R.id.btnMSub)
+        btnMBoost = findViewById(R.id.btnMBoost)
+        btnMSub.alpha = if (subsDisabled) 0.45f else 1f
         lockLayer = findViewById(R.id.lockLayer)
         findViewById<TextView>(R.id.pTitle).text = creditTitle()
         findViewById<ImageButton>(R.id.btnPBack).setOnClickListener { finish() }
@@ -315,6 +351,32 @@ class PlayerActivity : AppCompatActivity() {
         btnMSpeed.setOnClickListener { showSpeedDialog() }
         btnMAudio.setOnClickListener { showAudioDialog() }
         btnMScale.setOnClickListener { cycleScale() }
+        btnMPip.setOnClickListener { enterPip() }
+        btnMSub.setOnClickListener { toggleSubs() }
+        btnMBoost.setOnClickListener { showBoosterDialog() }
+
+        /* 🔊 (v8.0) সেভ-করা বুস্ট-লেভেল লোড (ডিফল্ট ৬ dB) — নতুন প্লেয়ারেও এটাই বসে */
+        try {
+            VolumeBoost.setGain(
+                getSharedPreferences("mbx_player", MODE_PRIVATE)
+                    .getFloat("boost_db", VolumeBoost.DEFAULT_DB)
+            )
+        } catch (_: Exception) {
+        }
+
+        /* 📺 (v8.0) PiP-রিমোট-অ্যাকশনের ব্রডকাস্ট-রিসিভার (play/pause + ±10s) */
+        if (Build.VERSION.SDK_INT >= 26) {
+            val f = IntentFilter().apply {
+                addAction(ACT_PIP_PLAY)
+                addAction(ACT_PIP_REW)
+                addAction(ACT_PIP_FWD)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(pipReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(pipReceiver, f)
+            }
+        }
 
         /* লক থাকলে ব্যাক চাপলে বের হবে না — MX-এর মতো */
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -387,6 +449,163 @@ class PlayerActivity : AppCompatActivity() {
         pv.resizeMode = SCALE_MODES[scaleIndex]
         btnMScale.text = SCALE_LABELS[scaleIndex]
         showHint(null, SCALE_HINTS[scaleIndex])
+    }
+
+    /* ── ⚡ (v8.0) সাউন্ড-বুস্টার ডায়ালগ — স্লাইডার 0→ম্যাক্স; ম্যাক্সটা প্যানেল
+       (ads-config-এর booster_max) ঠিক করে, ইউজার ম্যাক্স-এর ভেতরে যা খুশি বাড়ায়;
+       সেটিং মনে থাকে — পরের মুভিতেও একই বুস্ট ── */
+    private fun showBoosterDialog() {
+        val maxDb = try {
+            RemoteAds.boosterMax().coerceIn(0, 20)
+        } catch (_: Exception) {
+            Config.BOOSTER_MAX_DB
+        }
+        if (maxDb <= 0) {
+            Toast.makeText(this, "বুস্টার প্যানেল থেকে বন্ধ করা হয়েছে", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(6))
+        }
+        val valTxt = TextView(this).apply {
+            text = "+${VolumeBoost.currentDb.toInt()} dB   (ম্যাক্স +$maxDb dB — প্যানেল)"
+            textSize = 14f
+        }
+        val bar = SeekBar(this)
+        bar.max = maxDb
+        bar.progress = VolumeBoost.currentDb.toInt().coerceIn(0, maxDb)
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, v: Int, fromUser: Boolean) {
+                VolumeBoost.setGain(v.toFloat())
+                valTxt.text = "+${v} dB   (ম্যাক্স +$maxDb dB — প্যানেল)"
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+
+            override fun onStopTrackingTouch(s: SeekBar?) {
+                try {
+                    getSharedPreferences("mbx_player", MODE_PRIVATE).edit()
+                        .putFloat("boost_db", VolumeBoost.currentDb)
+                        .apply()
+                } catch (_: Exception) {
+                }
+            }
+        })
+        box.addView(valTxt)
+        box.addView(bar)
+        AlertDialog.Builder(this)
+            .setTitle("⚡ সাউন্ড বুস্টার")
+            .setMessage(
+                "স্পিকার-কম ফোনে স্লাইডার টান দিয়ে শব্দ বাড়াও/কমাও।\n" +
+                    "খুব বাড়ালে পুরনো প্রিন্টে খসখস শব্দ (ক্লিপিং) হতে পারে।"
+            )
+            .setView(box)
+            .setPositiveButton("ঠিক আছে") { d, _ -> d.dismiss() }
+            .setNeutralButton("বুস্ট বন্ধ") { _, _ ->
+                VolumeBoost.setGain(0f)
+                try {
+                    getSharedPreferences("mbx_player", MODE_PRIVATE).edit()
+                        .putFloat("boost_db", 0f)
+                        .apply()
+                } catch (_: Exception) {
+                }
+            }
+            .show()
+    }
+
+    /* ── 📺 (v8.0) PiP ফ্লোটিং-উইন্ডো — ফ্রেন্ডের অ্যাপের মতো: বাটনে চাপলে অ্যাপ
+       ছোট্ট ভাসমান-উইন্ডোতে ঢুকে যায়, হোম-স্ক্রিন/অন্য অ্যাপের ওপরেও ভিডিও চলে;
+       টানা-মোড়ানো আর ছোট-বড় (পিঞ্চ) সিস্টেম নিজেই দেয়; ✕ চাপলে বন্ধ, ⛶-তে ফেরত ── */
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(
+                this,
+                "ফ্লোটিং-উইন্ডো Android 8.0+ এ চলে — ব্যাক দিলে মিনি-প্লেয়ারে চলবে",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val vs = player?.videoSize
+        val w = if (vs != null && vs.width > 0) vs.width else 16
+        val h = if (vs != null && vs.height > 0) vs.height else 9
+        try {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(w, h))
+                .setActions(pipActions())
+                .build()
+            player?.playWhenReady = true
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            /* কিছু ডিভাইসে বড় ভ্যালু/ভিন্ন রেঞ্জের রেশিও গ্রহণ করে না — ১৬:৯ দিয়ে আবার */
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .setActions(pipActions())
+                    .build()
+                player?.playWhenReady = true
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {
+                Toast.makeText(this, "এই ডিভাইসে ফ্লোটিং-উইন্ডো চালু হয়নি", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** PiP-উইন্ডোর নিচের অ্যাকশন-সারি: ▶/⏸ ⏪10 ⏩10 (সিস্টেম নিজের ⛶ আর ✕ দেয়) */
+    private fun pipActions(): MutableList<RemoteAction> {
+        val acts = ArrayList<RemoteAction>()
+        if (Build.VERSION.SDK_INT < 26) return acts
+        val playing = player?.isPlaying == true
+        acts.add(
+            RemoteAction(
+                Icon.createWithResource(packageName, if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                if (playing) "Pause" else "Play", "play-pause",
+                PendingIntent.getBroadcast(
+                    this, 2001, Intent(ACT_PIP_PLAY).setPackage(packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        )
+        acts.add(
+            RemoteAction(
+                Icon.createWithResource(packageName, R.drawable.ic_rew10), "Back 10s", "rew",
+                PendingIntent.getBroadcast(
+                    this, 2002, Intent(ACT_PIP_REW).setPackage(packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        )
+        acts.add(
+            RemoteAction(
+                Icon.createWithResource(packageName, R.drawable.ic_ffwd10), "Forward 10s", "fwd",
+                PendingIntent.getBroadcast(
+                    this, 2003, Intent(ACT_PIP_FWD).setPackage(packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        )
+        return acts
+    }
+
+    /** PiP-প্যারামস আপডেট (▶/⏸ আইকন-সিঙ্ক) — PiP-এর বাইরে ডাকলেও নিরাপদ */
+    private fun updatePipActions() {
+        if (Build.VERSION.SDK_INT < 26) return
+        try {
+            setPictureInPictureParams(
+                PictureInPictureParams.Builder().setActions(pipActions()).build()
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        /* PiP-উইন্ডোতে অ্যাপের কন্ট্রোল-বার লুকাও — সিস্টেমের নিজের কন্ট্রোলই থাকে */
+        try {
+            pv.useController = !isInPictureInPictureMode
+        } catch (_: Exception) {
+        }
+        if (isInPictureInPictureMode && Build.VERSION.SDK_INT >= 26) updatePipActions()
     }
 
     /* ── 🔒 স্ক্রিন লক / আনলক ───────────────────────────────── */
@@ -841,6 +1060,7 @@ class PlayerActivity : AppCompatActivity() {
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subsDisabled)
             .build()
+        btnMSub.alpha = if (subsDisabled) 0.45f else 1f   /* 🅲🅲 (v8.0) আইকন-স্টেট সিঙ্ক */
         Toast.makeText(
             this,
             if (subsDisabled) "সাবটাইটেল অফ করা হলো" else "সাবটাইটেল চালু হলো",
@@ -875,6 +1095,9 @@ class PlayerActivity : AppCompatActivity() {
                         Stats.play(this@PlayerActivity, statLabel())
                     }
                     ensureAudioCompat()
+                    /* 🔊 (v7.9) সাউন্ড-বুস্ট — READY-তে অডিও-সেশন তৈরি হয়ে গেলে
+                       +6 dB গেইন বসে (লিসনার হ্যান্ডঅফ-প্লেয়ারেও লাগে, তাই মিনিতেও বুস্ট) */
+                    VolumeBoost.attach(player)
                 }
                 if (state == Player.STATE_ENDED) {
                     /* 📚 পরের এপিসোড থাকলে ফুলস্ক্রিনেই অটো-নেক্সট — একই ১-মিনিট অ্যাড-গেট নিয়মে;
@@ -887,6 +1110,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 /* ▶/⏸ মাঝের বড় বাটনের আইকন সবসময় বাস্তব অবস্থার সাথে মিলবে */
                 btnPPlay.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+                /* 📺 (v8.0) PiP-উইন্ডোর ▶/⏸ আইকনও সিঙ্কে থাকবে */
+                if (Build.VERSION.SDK_INT >= 26) updatePipActions()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1035,6 +1260,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun restartPlayer() {
         player?.currentPosition?.takeIf { it > 0 }?.let { resumePos = it }
+        /* 🔊 (v7.9) নতুন প্লেয়ার = নতুন অডিও-সেশন — আগের বুস্ট আগে বন্ধ, READY-তে নতুনটা বসবে */
+        VolumeBoost.detach()
         player?.release()
         player = null
         started = false
@@ -1459,6 +1686,10 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            unregisterReceiver(pipReceiver)   /* 📺 (v8.0) PiP-রিসিভার বন্ধ (<8.0-তে ছিলই না) */
+        } catch (_: Exception) {
+        }
         ui.removeCallbacks(watchTick)   /* 📊 (v4.0) হার্টবিট বন্ধ */
         ui.removeCallbacksAndMessages(null)
         /* 🛡 (v6.6) এপিসোড-গেটের অটো-সুইচ সিগন্যাল + সতর্কবার্তা পরিষ্কার */

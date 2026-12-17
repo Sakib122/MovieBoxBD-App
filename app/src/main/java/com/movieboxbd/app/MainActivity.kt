@@ -321,7 +321,7 @@ class MainActivity : AppCompatActivity() {
                 findViewById<TextView>(R.id.updateText).text =
                     "🚀 নতুন ভার্সন ${info.name} এসেছে — ট্যাপ করে আপডেট করো"
                 banner.setOnClickListener {
-                    Updater.downloadAndInstall(this, info)
+                    openUpdateSheet(info)
                 }
 
                 val msg = if (info.msg.isNotBlank()) info.msg
@@ -330,13 +330,30 @@ class MainActivity : AppCompatActivity() {
                     .setTitle("🚀 নতুন ভার্সন ${info.name} এসেছে!")
                     .setMessage(msg)
                     .setPositiveButton("আপডেট করো") { _, _ ->
-                        Updater.downloadAndInstall(this, info)
+                        openUpdateSheet(info)
                     }
                     .setNegativeButton("পরে", null)
                     .setCancelable(true)
                     .show()
             }
         }.start()
+    }
+
+    /* 🆕 (v7.8) ফ্রেন্ড-স্টাইল আপডেট-শিট — এক ট্যাপে ইন-অ্যাপ ডাউনলোড-প্রগ্রেস + অটো-ইনস্টলার */
+    private fun openUpdateSheet(info: Updater.Info) {
+        try {
+            startActivity(
+                Intent(this, UpdateActivity::class.java)
+                    .putExtra("code", info.code)
+                    .putExtra("name", info.name)
+                    .putExtra("url", info.url)
+                    .putExtra("msg", info.msg)
+                    .putExtra("ts", info.ts)
+            )
+        } catch (_: Exception) {
+            /* শিট না খুললে আগের এক-ট্যাপ পথই */
+            Updater.downloadAndInstall(this, info)
+        }
     }
 
     override fun onRequestPermissionsResult(

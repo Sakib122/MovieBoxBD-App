@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🚀 (v7.8) ফ্রেন্ড-স্টাইল আপডেট-শিট — স্ক্রিনের নিচে স্লিড-আপ কার্ড:
+     আইকন+ব্যাজ → "আপডেট দরকার" → ভার্সন•সাইজ → সাইন-লাইন → WHAT'S NEW →
+     রিয়েল প্রগ্রেস-বার → বড় "এখনই আপডেট করো" বাটন → অটো-ইনস্টলার -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/bg_usheet_card"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="16dp">
+
+        <!-- ১ম সারি: অ্যাপ-আইকন + ব্যাজ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/uIcon"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:contentDescription="@string/app_name"
+                android:src="@mipmap/ic_launcher" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/uBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_usheet_badge"
+                android:paddingStart="14dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="6dp"
+                android:text="🆕 নতুন আপডেট"
+                android:textColor="#22C6E0"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- শিরোনাম + ভার্সন/সাইজ -->
+        <TextView
+            android:id="@+id/uTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="আপডেট দরকার"
+            android:textColor="#F2F7FF"
+            android:textSize="23sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/uSub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="ভার্সন …"
+            android:textColor="#22C6E0"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <!-- সাইন-লাইন: ডাউনলোড-শেষে SHA-256 যাচাইয়ের পরে সবুজ হয় -->
+        <TextView
+            android:id="@+id/uTrust"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="🔐 অফিশিয়াল আপডেট • অ্যাডমিন-প্যানেল ঘোষিত"
+            android:textColor="#8FA3BF"
+            android:textSize="13sp" />
+
+        <!-- বিভাজক -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="14dp"
+            android:background="#263244" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:letterSpacing="0.12"
+            android:text="WHAT'S NEW"
+            android:textColor="#8FA3BF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/uMsg"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:maxLines="5"
+            android:textColor="#DDE7F5"
+            android:textSize="15sp" />
+
+        <!-- রিয়েল প্রগ্রেস (ডাউনলোড শুরুর আগে লুকানো) -->
+        <ProgressBar
+            android:id="@+id/uBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:max="100"
+            android:progressTint="#22C6E0"
+            android:secondaryProgressTint="#22384A"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/uStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:visibility="gone"
+            android:textColor="#8FA3BF"
+            android:textSize="13sp" />
+
+        <!-- বড় আপডেট-বাটন -->
+        <Button
+            android:id="@+id/uBtn"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_usheet_btn"
+            android:stateListAnimator="@null"
+            android:text="এখনই আপডেট করো"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- পরে-দেখব + অজানা-সোর্স নোট -->
+        <TextView
+            android:id="@+id/uLater"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="10dp"
+            android:paddingBottom="4dp"
+            android:text="এখন না, পরে দেখব"
+            android:textColor="#8FA3BF"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/uNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="ℹ️ ইনস্টলের সময় «অজানা-সোর্স ইনস্টল» অনুমতি চাইলে Allow দিন — এটাই সিস্টেম-নিয়ম।"
+            android:textColor="#FFC24B"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

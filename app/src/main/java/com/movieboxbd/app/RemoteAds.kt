@@ -49,6 +49,11 @@ object RemoteAds {
        প্যানেলের ads-config-এ "open_mode" ফিল্ড আসে — বদলালে চলমান অ্যাপেও সাথে সাথে বসে */
     @Volatile private var openMode = Config.AD_OPEN_MODE
 
+    /* 🔊 (v8.0) সাউন্ড-বুস্টারের ম্যাক্স-সীমা (dB) — প্যানেলের ads-config-এ "booster_max"
+       ফিল্ড; ইউজার প্লেয়ারের Booster-স্লাইডার 0 → এই ম্যাক্স পর্যন্ত ঘুরাতে পারবে।
+       ফিল্ড না দিলে Config.BOOSTER_MAX_DB ডিফল্ট; নিরাপদ-ক্যাপ ২০ dB। */
+    @Volatile private var boosterMax = Config.BOOSTER_MAX_DB
+
     /* 📣 (v7.2) হোমের নোটিশ-বার — প্যানেল থেকে অন/অফ + মেসেজ + লিঙ্ক (মালিকের নির্দেশ);
        ডিফল্ট মান Config.kt-তে — প্রথম ফেচের আগেও নোটিশ দেখা যায় */
     @Volatile private var noticeOn = Config.NOTICE_ON
@@ -80,6 +85,7 @@ object RemoteAds {
             noticeOn = p.getBoolean("notice_on", Config.NOTICE_ON)
             noticeText = p.getString("notice_text", Config.NOTICE_TEXT).orEmpty()
             noticeLink = p.getString("notice_link", Config.NOTICE_LINK).orEmpty()
+            boosterMax = p.getInt("booster_max", Config.BOOSTER_MAX_DB).coerceIn(0, 20)
         } catch (_: Exception) {
         }
     }
@@ -121,6 +127,8 @@ object RemoteAds {
                 val nOn = j.optBoolean("notice_on", Config.NOTICE_ON)
                 val nText = j.optString("notice_text", Config.NOTICE_TEXT).trim().take(200)
                 val nLink = j.optString("notice_link", Config.NOTICE_LINK).trim().take(300)
+                /* 🔊 (v8.0) বুস্টার-ম্যাক্স — প্যানেলের "booster_max" ফিল্ড (0–20 dB) */
+                val bMax = j.optInt("booster_max", Config.BOOSTER_MAX_DB).coerceIn(0, 20)
                 ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putBoolean("gate_enabled", gOn)
                     .putInt("gate_seconds", gSec)
@@ -131,6 +139,7 @@ object RemoteAds {
                     .putBoolean("notice_on", nOn)
                     .putString("notice_text", nText)
                     .putString("notice_link", nLink)
+                    .putInt("booster_max", bMax)
                     .putString("normal_links", join(nLinks))
                     .putString("adult_links", join(aLinks))
                     .apply()
@@ -144,6 +153,7 @@ object RemoteAds {
                 noticeOn = nOn
                 noticeText = nText
                 noticeLink = nLink
+                boosterMax = bMax
                 if (nLinks.isNotEmpty()) normalLinks = nLinks
                 if (aLinks.isNotEmpty()) adultLinks = aLinks
             } catch (_: Exception) {
@@ -168,6 +178,9 @@ object RemoteAds {
     fun noticeOn(): Boolean = noticeOn && noticeText.isNotBlank()
     fun noticeText(): String = noticeText
     fun noticeLink(): String = noticeLink
+
+    /* 🔊 (v8.0) বুস্টার-ম্যাক্স getter — প্লেয়ারের Booster-ডায়ালগ এটাই পড়ে */
+    fun boosterMax(): Int = boosterMax
 
     /* ── 🎲 র‍্যান্ডম ডিরেক্ট-লিংক — নরমাল আর ১৮+ পুল কখনো মেশে না ──
        নরমাল মুভি → শুধু normal_links; ১৮+ মুভি → শুধু adult_links।

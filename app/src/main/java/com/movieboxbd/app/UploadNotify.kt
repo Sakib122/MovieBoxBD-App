@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -29,6 +31,13 @@ import org.json.JSONObject
  *    অ্যাডমিন-মার্ক) ইউজারের নাম ধরে নোটিফিকেশন — "ইয়াসিন, আপনার মুভি চলে এসেছে!"
  *    পোস্টারসহ, ক্লিক করলে সরাসরি মুভিতে
  *  — 💬 Admin Chat: অ্যাডমিন উত্তর দিলে নোটিফিকেশন — ক্লিক করলে সরাসরি চ্যাটে
+ *
+ * v7.9 (মালিকের নির্দেশ — ফ্রেন্ডের অ্যাপের মতো):
+ *  — 🔔 নতুন-মুভি নোটিফিকেশন এখন রিচ-কার্ড — বাঁয়ে পোস্টার, সায়ান
+ *    "NEW ON MOVIEBOXBD" লেবেল, বোল্ড মুভি-টাইটেল, সাবটেক্সট (পোস্ট-লেবেল থেকে
+ *    "Hindi Dubbed · Movie"-জাতীয়) আর ফুল-উইডথ সায়ান "▶ Watch now" পিল-বাটন;
+ *    ট্যাপ/বাটনে সরাসরি মুভিতে (এডাল্ট হলে আগে ১৮+ গেট)। হেডারে
+ *    "MovieBoxBD • New for you • সময়"।
  */
 class UploadCheckWorker(context: Context, params: WorkerParameters) :
     Worker(context, params) {
@@ -86,7 +95,7 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
             } else if (published > last) {
                 p.edit().putString("last_post", published).apply()
                 val poster = findPoster(content)
-                notifyNew(ctx, title, poster, isAdult)
+                notifyNew(ctx, title, poster, isAdult, labels)
             }
         } catch (_: Exception) {
         }
@@ -155,7 +164,10 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
         }
     }
 
-    private fun notifyNew(ctx: Context, title: String, posterUrl: String?, isAdult: Boolean) {
+    private fun notifyNew(
+        ctx: Context, title: String, posterUrl: String?, isAdult: Boolean,
+        labels: List<String> = emptyList()
+    ) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
@@ -171,47 +183,56 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) :
                 != PackageManager.PERMISSION_GRANTED
             ) return
 
-            /* 🔞 এডাল্ট হলে ট্যাপে সরাসরি বয়স-কনফার্ম → AdultActivity,
-               নরমাল হলে আগের মতো হোম খুলবে */
-            val intent = Intent(ctx, MainActivity::class.java)
-            if (isAdult) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                intent.putExtra("open_adult", true)
+            /* ▶ (v7.9) ফ্রেন্ড-স্টাইল "Watch now" — ট্যাপ/বাটনে সরাসরি মুভি খুলবে;
+               মুভি খুঁজে না পেলে বা এডাল্ট হলে আগের ফলব্যাক (হোম / ১৮+ গেট) */
+            val movie = try {
+                resolveMovie(ctx, title, "")
+            } catch (_: Exception) {
+                null
+            }
+            val intent: Intent = if (movie != null && !isAdult) {
+                Intent(ctx, DetailActivity::class.java).putExtra("item", movie)
+            } else {
+                Intent(ctx, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    if (isAdult) putExtra("open_adult", true)
+                }
             }
             val pi = PendingIntent.getActivity(
-                ctx, 0, intent,
+                ctx, 1001, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
             val head = if (isAdult) "নতুন 18+ আপলোড এসেছে!" else "নতুন মুভি এসেছে!"
 
+            /* 🏷 সাবটেক্সট — পোস্টের লেবেল থেকে "Hindi Dubbed · Movie"-জাতীয় জোড়া */
+            val sub = labels.asSequence()
+                .filter { l -> Config.ADULT_LABELS.none { it.equals(l, true) } }
+                .take(2)
+                .joinToString(" · ")
+                .ifBlank { "MovieBoxBD • New for you" }
+
             val b = NotificationCompat.Builder(ctx, "new_upload")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(head)
                 .setContentText(title)
+                .setSubText("New for you")   /* হেডার: "MovieBoxBD • New for you • now" */
+                .setColor(0xFF3BD6E8.toInt())
                 .setContentIntent(pi)
                 .setAutoCancel(true)
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
 
-            /* 🖼 মুভির ছবি — ছোট (লার্জ আইকন) + টানলে বড় (BigPicture) */
-            if (!posterUrl.isNullOrBlank()) {
-                val big = loadBitmap(posterUrl, 640)
-                if (big != null) {
-                    val small = if (maxOf(big.width, big.height) > 160)
-                        Bitmap.createScaledBitmap(big, 160, 160 * big.height / big.width, true)
-                    else big
-                    b.setLargeIcon(small)
-                    b.setStyle(
-                        NotificationCompat.BigPictureStyle()
-                            .bigPicture(big)
-                            .setBigContentTitle(head)
-                            .setSummaryText("MovieBoxBD — ${title.take(60)}")
-                    )
-                } else {
-                    b.setStyle(NotificationCompat.BigTextStyle().bigText(title))
-                }
-            } else {
-                b.setStyle(NotificationCompat.BigTextStyle().bigText(title))
-            }
+            /* 🔔 (v7.9) রিচ-কার্ড — notif_new_upload.xml লেআউট (পোস্টার+লেবেল+টাইটেল+বাটন) */
+            val rv = RemoteViews(ctx.packageName, R.layout.notif_new_upload)
+            rv.setTextViewText(R.id.nlabel, "NEW ON MOVIEBOXBD")
+            rv.setTextViewText(R.id.ntitle, title)
+            rv.setTextViewText(R.id.nsub, sub)
+            rv.setOnClickPendingIntent(R.id.nbtn, pi)
+            val poster = if (!posterUrl.isNullOrBlank()) loadBitmap(posterUrl, 512) else null
+            if (poster != null) rv.setImageViewBitmap(R.id.npost, poster)
+            else rv.setViewVisibility(R.id.npost, View.GONE)
+            b.setCustomContentView(rv)
+            b.setCustomBigContentView(rv)
 
             nm.notify(1001, b.build())
         } catch (_: Exception) {

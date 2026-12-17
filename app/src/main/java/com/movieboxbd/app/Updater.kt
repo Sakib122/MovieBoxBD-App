@@ -13,12 +13,16 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * 🚀 অ্যাপ আপডেট চেকার — অ্যাডমিন প্যানেলে নতুন ভার্সন দিলে অ্যাপ নিজেই ধরে ফেলে।
@@ -91,12 +95,14 @@ object Updater {
      * শেষ হলে সিস্টেম-ইনস্টলার নিজেই খুলবে → Install → **Open/Done**।
      * ব্রাউজারে গিয়ে ফাইল খোঁজার ঝামেলা নেই। একই সাইনিং-কি হলে সরাসরি বসে যায়।
      * কোনো কারণে ডাউনলোড শুরু/সম্পন্ন না হলে আগের পথ: ব্রাউজারে APK-লিঙ্ক।
+     * 🆕 (v7.8) এনকিউ-করা ডাউনলোডের id রিটার্ন — UpdateActivity এই id দিয়েই রিয়েল
+     *    প্রগ্রেস-পোলিং করে; -1 = শুরুই হয়নি (ব্রাউজার-ফলব্যাক খুলে গেছে)।
      */
-    fun downloadAndInstall(ctx: Context, info: Info) {
+    fun downloadAndInstall(ctx: Context, info: Info): Long {
         val app = ctx.applicationContext
         try {
             val url = info.url.trim()
-            if (url.isBlank()) return
+            if (url.isBlank()) return -1L
             apkFile(app).delete()   /* আগের ডাউনলোড মুছে ফেলো */
             val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(url))
@@ -108,10 +114,12 @@ object Updater {
             pendingUrl = url
             pendingId = dm.enqueue(req)
             registerDlReceiver(app)
+            return pendingId
         } catch (_: Exception) {
             /* ডাউনলোড-ম্যানেজার না চললে আগের নিয়ম: ব্রাউজার */
             openBrowser(app, info.url)
         }
+        return -1L
     }
 
     /* ডাউনলোড-শেষ হলে ইনস্টলার খোলা */
@@ -129,8 +137,23 @@ object Updater {
                             DownloadManager.STATUS_SUCCESSFUL
                         ) {
                             val f = apkFile(c)
-                            if (f.exists() && f.length() > 0) openInstaller(c, f)
-                            else openBrowser(c, pendingUrl)
+                            if (f.exists() && f.length() > 0) {
+                                /* 🔐 (v7.8) ইনস্টলার খোলার আগে APK-সাইন SHA-256 যাচাই —
+                                   প্যানেল-লিঙ্ক কখনো হাতবদল/ভুল হলে ভুল APK ইনস্টল হবে না */
+                                when (verifyApkSignature(c, f)) {
+                                    false -> {
+                                        try { f.delete() } catch (_: Exception) {}
+                                        try {
+                                            Toast.makeText(
+                                                c.applicationContext,
+                                                "⚠ আপডেট-ফাইলের সাইন মেলেনি — ইনস্টল বন্ধ করা হলো",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } catch (_: Exception) {}
+                                    }
+                                    else -> openInstaller(c, f)   /* true=মিলেছে, null=যাচাই-অসম্ভব — দুটোতেই ইনস্টল */
+                                }
+                            } else openBrowser(c, pendingUrl)
                         } else openBrowser(c, pendingUrl)
                     }
                 } catch (_: Exception) {
@@ -157,7 +180,12 @@ object Updater {
         )
     }
 
-    private fun openBrowser(ctx: Context, url: String) {
+    /* (v7.8) UpdateActivity-ও ফাইলটা পড়বে (সাইন-ভেরিফাই) — তাই পাবলিক র‍্যাপার */
+    fun downloadedFile(ctx: Context): File? =
+        try { apkFile(ctx).takeIf { it.exists() && it.length() > 0 } } catch (_: Exception) { null }
+
+    /* 🆕 (v7.8) পাবলিক — ডাউনলোড-ব্যর্থতায় UpdateActivity-র "ব্রাউজারে ডাউনলোড" ফলব্যাক */
+    fun openBrowser(ctx: Context, url: String) {
         if (url.isBlank()) return
         try {
             ctx.startActivity(
@@ -230,5 +258,93 @@ object Updater {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /* ── 🆕 (v7.8) ফ্রেন্ড-স্টাইল আপডেট-শিটের ইঞ্জিন-পার্টস: প্রগ্রেস-পোলিং + ──
+       ── সাইন-ভেরিফাই (SHA-256) + APK-সাইজ (HEAD) ─────────────────────────── */
+
+    /* 🔐 একমাত্র বিশ্বস্ত সাইনিং-কি (keystore/movieboxbd.keystore) — এই SHA-256 ছাড়া
+       অন্য যে-কোনো APK ইনস্টল-ব্লক হবে (verifyApkSignature) */
+    const val TRUSTED_CERT = "0a94a41cf33dbce601419de6b986eba241e1cf6760d496ff58cc952d2cc193a5"
+
+    /**
+     * 📊 চলমান ডাউনলোডের রিয়েল প্রগ্রেস — UpdateActivity ৪০০ms পরপর ডাকে।
+     * রিটার্ন: [percent, bytesSoFar, totalBytes, status] বা null (কার্সর নেই)।
+     * percent = -1 → সাইজ অজানা (শিটে ইনডিটারমিনেট দেখায়)।
+     */
+    fun downloadProgress(ctx: Context, id: Long): IntArray? {
+        if (id <= 0) return null
+        return try {
+            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.query(DownloadManager.Query().setFilterById(id)).use { cur ->
+                if (!cur.moveToFirst()) return@use null
+                val so = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val tot = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                val st = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val pct = if (tot > 0) ((so * 100) / tot).toInt().coerceIn(0, 100) else -1
+                intArrayOf(pct, so.coerceAtLeast(0).toInt(), tot.coerceAtLeast(0).toInt(), st)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 🔐 আর্কাইভ-APK-র সাইনিং-সার্টিফিকেটের SHA-256 বিশ্বস্ত-কি-র সাথে মেলানো।
+     * true = মিলেছে | false = **ভিন্ন কি — ইনস্টল বন্ধ** | null = যাচাই-অসম্ভব (ইনস্টল দাও,
+     * আগের আচরণ — কিছু OEM-এ getPackageArchiveInfo কাঁপতে পারে, তখন আপডেট আটকাবে না)।
+     */
+    fun verifyApkSignature(ctx: Context, f: File): Boolean? {
+        return try {
+            val pm = ctx.applicationContext.packageManager
+            val pi = if (Build.VERSION.SDK_INT >= 28)
+                pm.getPackageArchiveInfo(f.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            else
+                pm.getPackageArchiveInfo(f.absolutePath, PackageManager.GET_SIGNATURES)
+            if (pi == null) return null
+            val sig = if (Build.VERSION.SDK_INT >= 28 && pi.signingInfo != null)
+                pi.signingInfo!!.apkContentsSigners.firstOrNull()
+            else
+                @Suppress("DEPRECATION") pi.signatures?.firstOrNull()
+            if (sig == null) return null
+            val hex = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            hex == TRUSTED_CERT
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 📦 APK-সাইজ আগেই জেনে রাখা (শিটে "ভার্সন 7.8 • 10.4 MB") — HEAD রিকোয়েস্ট,
+     * GitHub-রিলিজের রিডাইরেক্ট (≤৫ ধাপ) অনুসরণ করে Content-Length; ফেল হলে -1।
+     * কলব্যাক মেইন-থ্রেডে।
+     */
+    fun apkSizeBytes(url: String, cb: (Long) -> Unit) {
+        Thread {
+            var n = -1L
+            try {
+                var u = url.trim()
+                var hops = 0
+                while (u.isNotBlank() && hops++ < 5) {
+                    val c = URL(u).openConnection() as HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    c.requestMethod = "HEAD"
+                    c.connectTimeout = 8000
+                    c.readTimeout = 8000
+                    c.setRequestProperty("User-Agent", "MovieBoxBD/head-check")
+                    val code = c.responseCode
+                    val loc = c.getHeaderField("Location")
+                    if (code in 300..399 && !loc.isNullOrBlank()) { c.disconnect(); u = loc; continue }
+                    if (code in 200..299) n = c.contentLengthLong
+                    c.disconnect()
+                    break
+                }
+            } catch (_: Exception) {
+            }
+            Handler(Looper.getMainLooper()).post {
+                try { cb(n) } catch (_: Exception) {}
+            }
+        }.start()
     }
 }

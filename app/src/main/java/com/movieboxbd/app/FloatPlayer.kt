@@ -239,6 +239,8 @@ object FloatPlayer {
 
     private fun release() {
         ui.removeCallbacks(tick)
+        /* 🔊 (v7.9) রিলিজের আগে বুস্ট-ইফেক্ট বন্ধ (অডিও-সেশন মরে যাচ্ছে) */
+        VolumeBoost.detach()
         player?.release()
         player = null
         url = ""
